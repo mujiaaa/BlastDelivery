@@ -7,6 +7,7 @@
 
 class UStaticMeshComponent;
 class USceneComponent;
+class UMaterialInstanceDynamic;
 
 UCLASS()
 class BLASTDELIVERY568_API ABDCharacter : public ACharacter
@@ -23,6 +24,17 @@ public:
     void ThrowBomb();
     virtual void Respawn();
     bool ApplySettings(const FBDPhysicsSettings& Settings);
+    float GetEnergy() const { return Energy; }
+    float GetEnergyCapacity() const { return FMath::Max(1.f, Profile.EnergyCapacity); }
+    float GetEnergyFraction() const { return FMath::Clamp(Energy / GetEnergyCapacity(), 0.f, 1.f); }
+    float GetPushEffort() const { return PushEffort; }
+    // Returns the affordable part of the requested charge time, without touching the fuse.
+    float ConsumeBombChargeTime(float Seconds);
+    bool IsEnergyActionActive() const;
+    void AdjustManualBombSize(float Steps);
+    float GetManualBombSizeFraction() const;
+    bool HasReadyBombPreview() const { return bReadyBombVisible; }
+    void ResetReadyBombSize();
     void ApplyBlastVelocity(const FVector& VelocityChange);
     bool IsRecovering() const { return bRecovering || !bLocalConnected; }
     void SetLocalPlayerSeat(int32 Index);
@@ -33,6 +45,10 @@ public:
     FVector GetSpawnPosition() const { return SpawnTransform.GetLocation(); }
     float GetSpawnFloorHeight() const { return SpawnFloorZ; }
     UPROPERTY(EditAnywhere, Category="Movement") float WalkSpeed = 520.f;
+protected:
+    USceneComponent* GetPresentationRoot() const { return VisualRoot; }
+    UStaticMeshComponent* GetLeftHand() const { return LeftHand; }
+    UStaticMeshComponent* GetRightHand() const { return RightHand; }
 private:
     UPROPERTY(Transient) TObjectPtr<USceneComponent> VisualRoot;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> BodyParts;
@@ -42,6 +58,11 @@ private:
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RightFoot;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LeftHand;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RightHand;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> SweatDrops;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ReadyBombShell;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ReadyBombWick;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ReadyBombTip;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ReadyBombMaterial;
     FTransform SpawnTransform;
     FBDPhysicsSettings Profile;
     FTimerHandle RespawnTimer;
@@ -51,11 +72,32 @@ private:
     float SpawnFloorZ = 0.f;
     FVector2D MoveIntent = FVector2D::ZeroVector;
     float WalkPhase = 0.f;
+    float StepSoundCooldown = 0.f;
+    float AirborneSoundSeconds = 0.f;
+    float AirborneDownSpeed = 0.f;
     float LandingPose = 0.f;
     float ThrowPose = 0.f;
     bool bWasAirborne = false;
     bool bWasHolding = false;
     FQuat VisualFacing = FQuat::Identity;
+    float Energy = 100.f;
+    float SecondsSinceEnergyUse = 0.f;
+    float PushEffort = 0.f;
+    float SweatPhase = 0.f;
+    bool bEnergyInitialized = false;
+    bool bAttemptingCratePush = false;
+    FVector PushDirection = FVector::ForwardVector;
+    float ReadyBombSizeFraction = 0.f;
+    bool bReadyBombVisible = false;
+    bool bReadyBombWasRemote = false;
+    bool CanShowReadyBomb() const;
+    void UpdateReadyBombPreview();
+    void UpdateEnergyAndCratePush(float DeltaSeconds);
+    void UpdateSweat(float DeltaSeconds);
+    void ResetEnergy();
+    bool IsEnergyGameplayActive() const;
+    bool IsMenuToy() const;
+    float ConsumeEnergyTime(float Seconds, float CostPerSecond);
     void FinishRespawn();
     void UpdatePresentation(float DeltaSeconds);
     void ResetPresentation();

@@ -15,7 +15,15 @@ class BLASTDELIVERY568_API UBDAlphaSession : public UGameInstance
     GENERATED_BODY()
 public:
     virtual void Init() override;
+    static constexpr int32 FirstMirrorLevelIndex = 2;
+    static constexpr int32 MirrorLevelCount = 1;
+    static constexpr int32 AirportLevelIndex = 3;
+    static constexpr int32 JungleLevelIndex = 4;
     static constexpr int32 LevelCount = 5;
+    static bool IsMirrorLevelIndex(int32 Index)
+    {
+        return Index >= FirstMirrorLevelIndex && Index < FirstMirrorLevelIndex + MirrorLevelCount;
+    }
     static FString LevelTitle(int32 Index);
     int32 GetCurrentLevelIndex() const { return CurrentLevelIndex; }
     bool IsTutorial() const { return CurrentLevelIndex == 0; }
@@ -75,7 +83,7 @@ private:
     bool bPracticeRun = false, bResultPractice = false;
     UPROPERTY() FBDPhysicsSettings PlaygroundSettings;
     // Only these three values are level-specific; the remaining physics stay shared.
-    UPROPERTY() FVector MirrorSizes = FVector(1.5);
+    UPROPERTY() TArray<FVector> MirrorSizes;
     UPROPERTY() EBDAlphaScreen Screen = EBDAlphaScreen::MainMenu;
     EBDAlphaScreen ReturnScreen = EBDAlphaScreen::MainMenu;
     bool bPlayground = false;

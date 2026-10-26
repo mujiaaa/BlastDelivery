@@ -127,8 +127,8 @@ private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pieces;
 };
 
-// Confirmed square-room sketch: four inset corner mirrors, four edge sources,
-// and a fifth blast-rotatable source at the centre. No internal glass walls.
+// The active delivery room uses two offset mirrors and two edge sources.
+// Earlier layouts remain available as development fixtures, outside the catalog.
 UCLASS()
 class BLASTDELIVERY568_API ABDAlphaMirrorGameMode : public ABDGameMode
 {
@@ -143,19 +143,50 @@ public:
     const TArray<TObjectPtr<ABDMirrorLaser>>& GetLasers() const { return Lasers; }
     const TArray<TObjectPtr<ABDBulletproofGlass>>& GetGlassWalls() const { return GlassWalls; }
     ABDRotatingLaserEmitter* GetCentralEmitter() const { return CentralEmitter; }
+    // 3 is the active delivery layout; 0-2 retain earlier development fixtures.
+    int32 GetStageLayout() const { return StageLayout; }
+    float GetRoomHalfExtent() const { return RoomHalfExtent; }
     bool TryRotateBaseAtRay(const FVector& Origin,const FVector& Direction);
     // True consumes a hit even if an occupied destination prevents movement.
     bool TrySwapEdgeEmitterAtRay(const FVector& Origin,const FVector& Direction);
     UPROPERTY(EditAnywhere,Category="Mirror Lab|Temporary Debug") bool bEnableClickRotation=true;
+protected:
+    int32 StageLayout=0;
 private:
     void BuildRoom();
+    void BuildLessonRoom();
     bool TryPossessPlayer();
     bool bRoomReady=false;
     uint64 NextExplosionId=1;
+    float RoomHalfExtent=1200.f;
     UPROPERTY() TObjectPtr<ABDCharacter> MirrorPlayer;
     UPROPERTY() TArray<TObjectPtr<ABDRotatingLaserMirror>> Mirrors;
     UPROPERTY() TArray<TObjectPtr<ABDMirrorLaser>> Lasers;
     UPROPERTY() TArray<TObjectPtr<ABDBulletproofGlass>> GlassWalls;
     UPROPERTY() TObjectPtr<ABDRotatingLaserEmitter> CentralEmitter;
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> EdgeMounts;
+};
+
+UCLASS()
+class BLASTDELIVERY568_API ABDAlphaMirrorIntroGameMode : public ABDAlphaMirrorGameMode
+{
+    GENERATED_BODY()
+public:
+    ABDAlphaMirrorIntroGameMode();
+};
+
+UCLASS()
+class BLASTDELIVERY568_API ABDAlphaMirrorRelayGameMode : public ABDAlphaMirrorGameMode
+{
+    GENERATED_BODY()
+public:
+    ABDAlphaMirrorRelayGameMode();
+};
+
+UCLASS()
+class BLASTDELIVERY568_API ABDAlphaMirrorComboGameMode : public ABDAlphaMirrorGameMode
+{
+    GENERATED_BODY()
+public:
+    ABDAlphaMirrorComboGameMode();
 };

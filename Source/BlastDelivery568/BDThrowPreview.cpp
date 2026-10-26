@@ -13,7 +13,7 @@ FBDThrowPreview BDThrowPreview::Calculate(const ABDBomb* Bomb, const ABDCharacte
     FVector Position=Bomb->GetActorLocation();
     FVector Velocity=Bomb->GetThrowVelocity(Player->GetActorForwardVector());
     Result.Points.Add(Position);
-    const float FuseFlight=Bomb->IsBanana() ? 4.f : Bomb->GetRemainingFuse()/FMath::Max(.01f,Bomb->GetFuseBurnRate());
+    const float FuseFlight=Bomb->HasTimedFuse() ? Bomb->GetRemainingFuse()/FMath::Max(.01f,Bomb->GetFuseBurnRate()) : 4.f;
     const float Duration=FMath::Clamp(FuseFlight,0.f,4.f);
     constexpr float Step=1.f/120.f;
     const FVector Gravity(0,0,World->GetGravityZ());
@@ -41,7 +41,7 @@ FBDThrowPreview BDThrowPreview::Calculate(const ABDBomb* Bomb, const ABDCharacte
         Result.FlightSeconds+=Dt;
         Result.Points.Add(Position);
     }
-    Result.bFuseExpired=!Bomb->IsBanana() && FuseFlight<=4.f;
+    Result.bFuseExpired=Bomb->HasTimedFuse() && FuseFlight<=4.f;
     Result.ContactPoint=Position;
     return Result;
 }

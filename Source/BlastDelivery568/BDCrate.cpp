@@ -1,8 +1,11 @@
 #include "BDCrate.h"
+#include "BDAudio.h"
 #include "BDGameMode.h"
 #include "BDVisuals.h"
+#include "GameFramework/Pawn.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 ABDCrate::ABDCrate()
@@ -114,6 +117,7 @@ bool ABDCrate::IsSupported() const
 void ABDCrate::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateAudio();
     if (bRecovering) return;
     if (GetActorLocation().Z<Profile.FallKillHeight*100.f) { Respawn(); return; }
     if (!Mesh->IsSimulatingPhysics())
@@ -140,6 +144,21 @@ void ABDCrate::Tick(float DeltaSeconds)
         IncomingVelocity = FVector::ZeroVector;
     }
 }
+void ABDCrate::UpdateAudio()
+{
+    const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    const FVector Velocity=Mesh->IsSimulatingPhysics() ? Mesh->GetPhysicsLinearVelocity() : FVector::ZeroVector;
+    const float Speed=Velocity.Size2D();
+    const bool bSliding=!bRecovering && Mode && Mode->IsGameplayInputAllowed()
+        && !UGameplayStatics::IsGamePaused(this) && Speed>8.f && FMath::Abs(Velocity.Z)<80.f && IsSupported();
+    BDAudio::Loop(this,EBDSound::CrateSlide,bSliding,FMath::Clamp(Speed/650.f,.15f,.85f),
+        FMath::Clamp(.8f+Speed/1200.f,.8f,1.4f));
+}
+void ABDCrate::EndPlay(const EEndPlayReason::Type Reason)
+{
+    BDAudio::Stop(this);
+    Super::EndPlay(Reason);
+}
 void ABDCrate::ApplyBlast(const FVector& Origin,float Strength)
 {
     if (bRecovering || Strength<=0.f) return;
@@ -164,6 +183,19 @@ void ABDCrate::ApplyBlast(const FVector& Origin,float Strength)
 void ABDCrate::OnSolidHit(UPrimitiveComponent* HitComponent,AActor* OtherActor,
     UPrimitiveComponent* OtherComponent,FVector NormalImpulse,const FHitResult& Hit)
 {
+    // Character sweeps report hits despite their query-only capsules. They are
+    // not moving walls: intentional courier force comes only from ApplyManualPush.
+    if (Cast<APawn>(OtherActor)) return;
+    if (!bRecovering && Mesh->IsSimulatingPhysics() && OtherComponent)
+    {
+        // Use approach speed, not support impulse: gravity repeatedly produces
+        // floor contacts while a parked crate is completely silent.
+        const float ContactSpeed=-FVector::DotProduct(IncomingVelocity-OtherComponent->GetComponentVelocity(),
+            Hit.ImpactNormal.GetSafeNormal());
+        const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+        if (ContactSpeed>75.f && Mode && Mode->IsGameplayInputAllowed() && !UGameplayStatics::IsGamePaused(this))
+            BDAudio::Play(this,EBDSound::CrateImpact,this,FMath::Clamp(ContactSpeed/800.f,.25f,1.f));
+    }
     if (!Mesh->IsSimulatingPhysics() || !OtherComponent || OtherComponent->IsSimulatingPhysics()
         || FMath::Abs(Hit.ImpactNormal.Z)>.35f) return;
     const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
@@ -186,6 +218,7 @@ void ABDCrate::Respawn()
     if (auto* Mode = GetWorld()->GetAuthGameMode<ABDGameMode>())
         if (Mode->RequestSceneReset()) return;
     bRecovering = true;
+    BDAudio::Stop(this);
     Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
     Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
     Mesh->SetSimulatePhysics(false);
@@ -207,6 +240,7 @@ void ABDCrate::FinishRespawn()
     IncomingVelocity = FVector::ZeroVector;
     StillTime = 0.f;
     bRecovering = false;
+    BDAudio::Play(this,EBDSound::Respawn,this,.85f);
 }
 
 void ABDCrate::SetRespawnCheckpoint(FVector WorldPosition)
@@ -219,9 +253,62 @@ void ABDCrate::ApplyExternalAcceleration(const FVector& Acceleration)
 {
     if (bRecovering || Acceleration.IsNearlyZero() || Acceleration.ContainsNaN()) return;
     // Conveyors / fans are intentional forces, so release the parked-cargo lock
-    // before Chaos integrates this frame. Ordinary character contact still cannot push cargo.
+    // before Chaos integrates this frame. Courier pushing uses its own bounded effort below.
     StillTime=0.f;
     Mesh->SetSimulatePhysics(true);
     Mesh->WakeAllRigidBodies();
     Mesh->AddForce(Acceleration*Mesh->GetMass());
+}
+
+bool ABDCrate::ApplyManualPush(const FVector& Direction,const FVector& ContactPoint,
+    float EffortFraction,float DeltaSeconds,const FBDPhysicsSettings& PushSettings)
+{
+    if (bRecovering || !PushSettings.bSlowCratePush || DeltaSeconds<=0.f || EffortFraction<=0.f
+        || Direction.ContainsNaN() || ContactPoint.ContainsNaN() || !IsSupported()) return false;
+    const FVector Forward=Direction.GetSafeNormal2D();
+    if (Forward.IsNearlyZero()) return false;
+    const float Effort=FMath::Clamp(EffortFraction,0.f,1.f);
+    const float TargetSpeed=FMath::Max(0.f,PushSettings.CratePushSpeed)*100.f*Effort;
+    if (ManualPushFrame!=GFrameCounter)
+    {
+        ManualPushFrame=GFrameCounter;
+        QueuedManualVelocity=FVector::ZeroVector;
+        QueuedManualYaw=0.f;
+    }
+    const FVector Velocity=(Mesh->IsSimulatingPhysics() ? Mesh->GetPhysicsLinearVelocity() : FVector::ZeroVector)
+        +QueuedManualVelocity;
+    // Do not drag, brake or clamp a crate already travelling under an explosion,
+    // conveyor or fan. Only add a small courier impulse while it is slow enough.
+    if (TargetSpeed<=0.f || Velocity.Size2D()>=TargetSpeed) return false;
+    // A parked crate has simulation disabled; GetMass() is only valid after waking it.
+    Mesh->SetSimulatePhysics(true);
+    Mesh->WakeAllRigidBodies();
+    const float Mass=FMath::Max(.01f,Mesh->GetMass());
+    const float ManualForce=30.f*FMath::Max(0.f,PushSettings.CratePushAcceleration)*100.f*Effort;
+    // Solve the remaining speed-circle distance along this push direction. This
+    // bounds this added impulse without overwriting sideways momentum.
+    const FVector Planar(Velocity.X,Velocity.Y,0.f);
+    const float Along=FVector::DotProduct(Planar,Forward);
+    const float Headroom=FMath::Max(0.f,-Along+FMath::Sqrt(FMath::Max(0.f,
+        Along*Along+TargetSpeed*TargetSpeed-Planar.SizeSquared())));
+    const float AddedSpeed=FMath::Min(ManualForce*DeltaSeconds/Mass,Headroom);
+    if (AddedSpeed<=0.f) return false;
+    StillTime=0.f;
+    const FVector Impulse=Forward*(AddedSpeed*Mass);
+    FVector Lever=ContactPoint-Mesh->GetCenterOfMass();
+    Lever.Z=0.f;
+    const float Inertia=FMath::Max(1.f,Mesh->GetInertiaTensor().Z);
+    const float CurrentYaw=Mesh->GetPhysicsAngularVelocityInRadians().Z+QueuedManualYaw;
+    const float Limit=FMath::Max(0.f,PushSettings.CratePushMaxAngularSpeed);
+    if (FMath::Abs(CurrentYaw)<Limit)
+    {
+        const float AddedYaw=FVector::CrossProduct(Lever,Impulse).Z/Inertia;
+        const float TargetYaw=FMath::Clamp(CurrentYaw+AddedYaw,-Limit,Limit);
+        Mesh->AddAngularImpulseInRadians(FVector(0,0,(TargetYaw-CurrentYaw)*Inertia));
+        QueuedManualYaw+=TargetYaw-CurrentYaw;
+    }
+    IncomingVelocity=Velocity+Impulse/Mass;
+    QueuedManualVelocity+=Impulse/Mass;
+    Mesh->AddImpulse(Impulse);
+    return true;
 }

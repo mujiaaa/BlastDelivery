@@ -228,6 +228,9 @@ bool FBDFiveSceneTest::RunTest(const FString& Parameters)
 
     Step(TEXT("Scene one is a clean playable ground with the wordless HUD"),[](FFixture& X)
     {
+        // Retained lesson fixtures are independent of the shipped Beta corridor.
+        X.Mode->SceneOrder = {EBDTutorialScene::Throw,EBDTutorialScene::MoveBox,EBDTutorialScene::PutDown,EBDTutorialScene::CrossGap,EBDTutorialScene::Deliver};
+        X.Mode->RestartTutorial();
         X.World->GetGameViewport()->GetGameViewport()->SetFixedViewportSize(1280,800);
         if (auto* Session=X.World->GetGameInstance<UBDAlphaSession>())
         {

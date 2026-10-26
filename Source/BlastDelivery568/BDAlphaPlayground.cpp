@@ -238,10 +238,10 @@ void ABDAlphaPlaygroundGameMode::BuildRoom()
     GatePiece(TEXT("Alpha upper gate brace"),FVector(0,2.85f,0),FVector(.35f,.22f,3.7f));
     GatePiece(TEXT("Alpha lower gate brace"),FVector(0,.45f,0),FVector(.35f,.22f,3.7f));
     Box(World,TEXT("Alpha gate threshold"),FVector(0,.028f,5.85f),FVector(.65f,.05f,3.7f),TEXT("Gate"));
-    ABDPressurePlate* Plate=World->SpawnActor<ABDPressurePlate>(FromUnity(FVector(2.75f,0,5.6f)),FRotator::ZeroRotator,SpawnParameters());
-    Identify(Plate,TEXT("Alpha weight plate"));
-    Plate->Gate=Gate;
-    Plate->Mesh->SetVisibility(false);
+    ABDPressurePlate* WeightPlate=World->SpawnActor<ABDPressurePlate>(FromUnity(FVector(2.75f,0,5.6f)),FRotator::ZeroRotator,SpawnParameters());
+    Identify(WeightPlate,TEXT("Alpha weight plate"));
+    WeightPlate->Gate=Gate;
+    WeightPlate->Mesh->SetVisibility(false);
     Box(World,TEXT("Alpha plate socket"),FVector(2.75f,.035f,5.6f),FVector(1.85f,.06f,1.85f),TEXT("Gate"));
     PlateTread=Box(World,TEXT("Alpha plate press surface"),FVector(2.75f,.12f,5.6f),FVector(1.5f,.16f,1.5f),TEXT("Plate"))->GetStaticMeshComponent();
     for (float X : {-.38f,.38f})

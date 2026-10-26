@@ -125,7 +125,14 @@ public:
         if (FPlatformTime::Seconds()>Deadline) { Test->AddError(FString::Printf(TEXT("Mirror integration timeout at stage %d"),Stage)); return true; }
         UWorld* World=GEditor->PlayWorld; if (!World) return false;
         auto* Session=World->GetGameInstance<UBDAlphaSession>(); if (!Session) return false;
-        if (Stage==0) { Session->StartLevel(2); ++Stage; return false; }
+        if (Stage==0)
+        {
+            // Keep the original four-mirror sandbox's regression coverage even
+            // though normal progression now uses three smaller derived rooms.
+            Session->StartLevel(UBDAlphaSession::FirstMirrorLevelIndex);
+            UGameplayStatics::OpenLevel(World,TEXT("/Game/Maps/Tutorial"),true,TEXT("game=/Script/BlastDelivery568.BDAlphaMirrorGameMode"));
+            ++Stage; return false;
+        }
         auto* Mode=World->GetAuthGameMode<ABDAlphaMirrorGameMode>(); if (!Mode || !Mode->IsRoomReady()) return false;
         auto* Player=Cast<ABDCharacter>(UGameplayStatics::GetPlayerPawn(World,0)); if (!Player) return false;
         if (Stage==1)

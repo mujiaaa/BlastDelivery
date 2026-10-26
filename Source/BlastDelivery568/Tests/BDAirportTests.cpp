@@ -78,7 +78,7 @@ public:
     {
         F->Refresh();
         if (!Requested && F->Session)
-        { Requested=true; F->Session->ResetTuning(); F->Session->StartLevel(3); }
+        { Requested=true; F->Session->ResetTuning(); F->Session->StartLevel(UBDAlphaSession::AirportLevelIndex); }
         if (Requested && F->Ready()) { F->Session->MarkPractice(); return true; }
         if (FPlatformTime::Seconds()-Began>35)
         { F->Test->AddError(TEXT("Airport did not open through Alpha level selection")); F->Failed=true; return true; }
@@ -130,7 +130,7 @@ bool FBDAirportIntegration::RunTest(const FString& Parameters)
     Step(TEXT("Airport keeps source scale, live wind and real empty shuttle gap"),{},[](FFixture& X)
     {
         if (!X.After(.3f)) return false;
-        X.Test->TestEqual(TEXT("Fourth Alpha entry is Airport"),X.Session->GetCurrentLevelIndex(),3);
+        X.Test->TestEqual(TEXT("Airport catalog entry opens Airport"),X.Session->GetCurrentLevelIndex(),UBDAlphaSession::AirportLevelIndex);
         X.Test->TestTrue(TEXT("Delivery box uses source position in centimetres"),X.Mode->Crate->GetActorLocation().Equals(FMode::FromUnity(FVector(-10,.6f,-8.6f)),8));
         X.Test->TestTrue(TEXT("Security initially rejects cargo"),X.Mode->IsXrayPowered());
         X.Test->TestTrue(TEXT("A blows before the player reaches the apron"),X.Mode->WindAAt(FMode::FromUnity(FVector(34.9f,.8f,-6))).Y>2000);

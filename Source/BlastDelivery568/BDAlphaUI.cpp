@@ -3,6 +3,8 @@
 #include "BDAlphaResults.h"
 #include "BDAirport.h"
 #include "BDGameMode.h"
+#include "BDCharacter.h"
+#include "BDBomb.h"
 #include "BDPuzzleActors.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -24,6 +26,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -48,6 +51,51 @@ FSlateFontInfo Font(int32 Size, bool Bold = false)
 TSharedRef<STextBlock> Label(const FString& Value, int32 Size = 14, FLinearColor Color = FLinearColor::White, bool Bold = false)
 {
     return SNew(STextBlock).Text(FText::FromString(Value)).Font(Font(Size, Bold)).ColorAndOpacity(Color);
+}
+
+// A vector check is independent of editor theme/fonts. SCheckBox retains native input behavior.
+class SAlphaCheckGlyph : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SAlphaCheckGlyph) : _Checked(false) {}
+        SLATE_ATTRIBUTE(bool, Checked)
+    SLATE_END_ARGS()
+    void Construct(const FArguments& Args) { Checked=Args._Checked; }
+    virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(22,22); }
+    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
+        FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle& Style, bool Enabled) const override
+    {
+        const ESlateDrawEffect Effect=Enabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+        const FLinearColor Color=Ink*Style.GetColorAndOpacityTint();
+        const TArray<FVector2D> Box={FVector2D(2,2),FVector2D(20,2),FVector2D(20,20),FVector2D(2,20),FVector2D(2,2)};
+        FSlateDrawElement::MakeLines(Elements,Layer,Geometry.ToPaintGeometry(),Box,Effect,Color,true,1.7f);
+        if (Checked.Get())
+        {
+            const TArray<FVector2D> Tick={FVector2D(5,11),FVector2D(9,15),FVector2D(17,6)};
+            FSlateDrawElement::MakeLines(Elements,Layer+1,Geometry.ToPaintGeometry(),Tick,Effect,Color,true,2.8f);
+        }
+        return Layer+1;
+    }
+private:
+    TAttribute<bool> Checked;
+};
+
+const FCheckBoxStyle& AlphaFeatureStyle()
+{
+    static const FCheckBoxStyle Style=[]()
+    {
+        FCheckBoxStyle Value;
+        Value.SetCheckBoxType(ESlateCheckBoxType::ToggleButton).SetPadding(FMargin(10,5));
+        Value.SetUncheckedImage(FSlateRoundedBoxBrush(Cream,2.f));
+        Value.SetUncheckedHoveredImage(FSlateRoundedBoxBrush(FMath::Lerp(Cream,Mint,.25f),2.f));
+        Value.SetUncheckedPressedImage(FSlateRoundedBoxBrush(Mint,2.f));
+        Value.SetCheckedImage(FSlateRoundedBoxBrush(Mint,2.f));
+        Value.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FMath::Lerp(Mint,FLinearColor::White,.2f),2.f));
+        Value.SetCheckedPressedImage(FSlateRoundedBoxBrush(FMath::Lerp(Mint,Teal,.18f),2.f));
+        Value.SetForegroundColor(Ink).SetCheckedForegroundColor(Ink).SetBorderBackgroundColor(FLinearColor::White);
+        return Value;
+    }();
+    return Style;
 }
 
 // Keep layout fixed while color and render scale respond to real Slate hover/press/focus.
@@ -151,7 +199,7 @@ private:
     FLinearColor Color = Cream;
 };
 
-enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle };
+enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle, MirrorRelay, MirrorCombo };
 
 // Native vector strokes keep icons legible at every window scale and do not rely
 // on an installed symbol font. Each level has its own recognizable silhouette.
@@ -229,6 +277,21 @@ struct FAlphaIconPaint
             Path({{39, 75}, {69, 45}}, Main, 2);
             Path({{43, 19}, {48, 12}, {53, 19}}, Accent, 3);
             Ring({16, 56}, 6, Main, 3); break;
+        case EAlphaSymbol::MirrorRelay:
+            Path({{8, 68}, {30, 68}, {30, 30}, {77, 30}, {77, 7}}, Accent, 4);
+            Path({{18, 80}, {42, 56}}, Main, 6);
+            Path({{18, 18}, {42, 42}}, Main, 6);
+            Path({{72, 15}, {77, 7}, {82, 15}}, Accent, 3);
+            Ring({8, 68}, 5, Main, 3); break;
+        case EAlphaSymbol::MirrorCombo:
+            Path({{8, 66}, {27, 66}, {27, 15}}, Accent, 4);
+            Path({{88, 66}, {69, 66}, {69, 15}}, Accent, 4);
+            Path({{15, 78}, {39, 54}}, Main, 6);
+            Path({{57, 54}, {81, 78}}, Main, 6);
+            Ring({48, 42}, 11, Main, 3);
+            Path({{48, 20}, {48, 26}}, Accent, 3);
+            Path({{32, 27}, {36, 31}}, Accent, 3);
+            Path({{64, 27}, {60, 31}}, Accent, 3); break;
         case EAlphaSymbol::Airport:
             Path({{48, 7}, {54, 16}, {54, 32}, {81, 46}, {81, 54}, {54, 44}, {54, 61}, {63, 68}, {63, 74},
                 {48, 69}, {33, 74}, {33, 68}, {42, 61}, {42, 44}, {15, 54}, {15, 46}, {42, 32}, {42, 16}, {48, 7}}, Main, 3);
@@ -269,7 +332,7 @@ public:
     {
         Symbol = Args._Symbol; Dark = Args._Dark;
         static const TCHAR* Names[] = {TEXT("Bomb"), TEXT("Controls"), TEXT("CrateGoal"), TEXT("Mirror"), TEXT("Airport"),
-            TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle")};
+            TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle"), TEXT("MirrorRelay"), TEXT("MirrorCombo")};
         SetTag(FName(*FString::Printf(TEXT("AlphaSymbol.%s"), Names[uint8(Symbol)])));
         SetVisibility(EVisibility::HitTestInvisible);
     }
@@ -352,7 +415,7 @@ private:
     int32 Level = 0;
 };
 
-class SAlphaAirportFeedback : public SLeafWidget
+class SAlphaAirportFeedback : public SCompoundWidget
 {
 public:
     SLATE_BEGIN_ARGS(SAlphaAirportFeedback) : _Session(nullptr) {}
@@ -361,15 +424,29 @@ public:
     void Construct(const FArguments& Args)
     {
         Session = Args._Session; SetCanTick(true); SetVisibility(EVisibility::HitTestInvisible);
+        ChildSlot
+        [SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight()[SNew(SSpacer).Size(FVector2D(230, 83))]
+            + SVerticalBox::Slot().AutoHeight().Padding(5, 0, 5, 6)
+                [SNew(SBorder).BorderImage(&SoftBrush).BorderBackgroundColor(Teal).Padding(FMargin(7, 8))
+                    [SNew(STextBlock).Font(Font(11, true)).WrapTextAt(206).LineHeightPercentage(1.15f)
+                        .Text_Lambda([this]()
+                        {
+                            const auto* Airport = GetAirport();
+                            return Airport ? FText::FromString(Airport->GetAirportObjective()) : FText::GetEmpty();
+                        })
+                        .ColorAndOpacity_Lambda([this]()
+                        {
+                            const auto* Airport = GetAirport();
+                            return FSlateColor(Airport && Airport->IsApproachingShuttleEdge() ? Amber : Muted);
+                        })]]];
     }
-    virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(230, 91); }
     virtual void Tick(const FGeometry& G, double Time, float Delta) override
-    { SLeafWidget::Tick(G, Time, Delta); Invalidate(EInvalidateWidgetReason::Paint); }
-    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&,
-        FSlateWindowElementList& E, int32 Layer, const FWidgetStyle& Style, bool) const override
+    { SCompoundWidget::Tick(G, Time, Delta); Invalidate(EInvalidateWidgetReason::Paint); }
+    virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& G, const FSlateRect& Culling,
+        FSlateWindowElementList& E, int32 Layer, const FWidgetStyle& Style, bool ParentEnabled) const override
     {
-        const auto* S = Session.Get();
-        const auto* Airport = S && S->GetWorld() ? S->GetWorld()->GetAuthGameMode<ABDAlphaAirportGameMode>() : nullptr;
+        const auto* Airport = GetAirport();
         if (!Airport) return Layer;
         const FLinearColor Tint = Style.GetColorAndOpacityTint();
         auto Rect = [&](FVector2D At, FVector2D Size, FLinearColor Color)
@@ -383,9 +460,9 @@ public:
             FAlphaIconPaint{E, Layer, Child, FVector2D(Size / 96.f), Tint}.Symbol(Symbol, Color, Color);
         };
         FLinearColor Background = Ink; Background.A = .86f;
-        Rect({0, 0}, {230, 91}, Background);
+        Rect({0, 0}, G.GetLocalSize(), Background);
         const int32 Stage = Airport->GetAirportStage();
-        const EAlphaSymbol Phases[] = {EAlphaSymbol::Scanner, EAlphaSymbol::Shuttle, EAlphaSymbol::Airport};
+        const EAlphaSymbol Phases[] = {EAlphaSymbol::Camera, EAlphaSymbol::Controls, EAlphaSymbol::Airport};
         for (int32 I = 0; I < 3; ++I)
         {
             FLinearColor Color = I < Stage ? Mint : I == Stage ? Cream : Muted.CopyWithNewOpacity(.3f);
@@ -394,16 +471,21 @@ public:
             if (I < 2) Rect({61.f + I * 78, 21}, {22, 2}, I < Stage ? Mint : Muted.CopyWithNewOpacity(.3f));
         }
         const float Exposure = FMath::Clamp(Airport->GetCameraExposureFraction(), 0.f, 1.f);
-        const float Smoke = FMath::Clamp(Airport->GetSmokeFraction(), 0.f, 1.f);
+        const float CameraTwo = FMath::Clamp(Airport->GetSecondCameraExposureFraction(), 0.f, 1.f);
         Icon(EAlphaSymbol::Camera, {8, 52}, 27, Exposure > 0 ? Amber : Muted);
         Rect({40, 65}, {58, 5}, Teal);
         if (Exposure > 0) Rect({40, 65}, {58 * Exposure, 5}, Amber);
-        Icon(EAlphaSymbol::Smoke, {122, 52}, 27, Smoke > 0 ? Mint : Muted.CopyWithNewOpacity(.4f));
+        Icon(EAlphaSymbol::Camera, {122, 52}, 27, CameraTwo > 0 ? Amber : Muted.CopyWithNewOpacity(.4f));
         Rect({154, 65}, {62, 5}, Teal);
-        if (Smoke > 0) Rect({154, 65}, {62 * Smoke, 5}, Mint);
-        return Layer;
+        if (CameraTwo > 0) Rect({154, 65}, {62 * CameraTwo, 5}, Amber);
+        return SCompoundWidget::OnPaint(Args, G, Culling, E, Layer, Style, ParentEnabled);
     }
 private:
+    const ABDAlphaAirportGameMode* GetAirport() const
+    {
+        const auto* S = Session.Get();
+        return S && S->GetWorld() ? S->GetWorld()->GetAuthGameMode<ABDAlphaAirportGameMode>() : nullptr;
+    }
     TWeakObjectPtr<UBDAlphaSession> Session;
 };
 
@@ -523,15 +605,16 @@ private:
     uint32 PreviousKey = MAX_uint32;
     bool NeedsFocus = false;
     FVector2D DesignSize = FVector2D(1440, 900);
-    float TuningScroll[3] = {0.f, 0.f, 0.f};
+    float TuningScroll[4] = {0.f, 0.f, 0.f, 0.f};
+    TMap<FName,bool> TuningExpanded;
 
     uint32 StateKey() const
     {
         const auto* S = Session.Get();
         return uint32(S->GetScreen()) | (uint32(S->TuningTab) << 3)
             | (uint32(S->IsHUDVisible()) << 5) | (uint32(S->bShowHelp) << 6)
-            | (uint32(S->IsTuningVisible()) << 7) | (uint32(S->GetFeature(TEXT("fastFuse"))) << 8)
-            | (uint32(S->GetFeature(TEXT("goalAssist"))) << 9) | (uint32(S->GetCurrentLevelIndex()) << 10)
+            | (uint32(S->IsTuningVisible()) << 7)
+            | (uint32(S->GetCurrentLevelIndex()) << 10)
             | (uint32(S->GetResultsRevision()) << 13);
     }
 
@@ -577,8 +660,9 @@ private:
     TSharedRef<SWidget> LevelCard(int32 Index)
     {
         const auto Weak = Session;
-        static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::CrateGoal, EAlphaSymbol::Mirror,
-            EAlphaSymbol::Airport, EAlphaSymbol::Jungle};
+        static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::CrateGoal,
+            EAlphaSymbol::MirrorCombo, EAlphaSymbol::Airport, EAlphaSymbol::Jungle};
+        static_assert(UE_ARRAY_COUNT(Symbols)==UBDAlphaSession::LevelCount);
         auto Card = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
             + SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Top)
                 [SNew(SBox).HeightOverride(7)
@@ -604,14 +688,18 @@ private:
     {
         auto PageBody = Page(TEXT("CHOOSE A LEVEL"));
         const float Top = FMath::Max(280.f, float(DesignSize.Y / 2 - 170));
-        for (int32 Row = 0; Row < 2; ++Row)
+        // The design canvas is at least 1440 units wide and scales uniformly at
+        // small resolutions. Four cards plus gaps fit without a scroll gesture.
+        constexpr int32 Columns = 4;
+        constexpr int32 Rows = (UBDAlphaSession::LevelCount + Columns - 1) / Columns;
+        for (int32 Row = 0; Row < Rows; ++Row)
         {
             auto Cards = SNew(SHorizontalBox);
-            for (int32 Index = Row * 3; Index < FMath::Min((Row + 1) * 3, UBDAlphaSession::LevelCount); ++Index)
-                Cards->AddSlot().AutoWidth().Padding(Index % 3 ? 24 : 0, 0, 0, 0)[LevelCard(Index)];
+            for (int32 Index = Row * Columns; Index < FMath::Min((Row + 1) * Columns, UBDAlphaSession::LevelCount); ++Index)
+                Cards->AddSlot().AutoWidth().Padding(Index % Columns ? 24 : 0, 0, 0, 0)[LevelCard(Index)];
             PageBody->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, Top + Row * 224, 0, 0)[Cards];
         }
-        PageBody->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, Top + 462, 0, 0)
+        PageBody->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, Top + Rows * 224 + 14, 0, 0)
             [Sized(Button(TEXT("Back"), &UBDAlphaSession::ShowMainMenu, 54), 220, 54)];
         return PageBody;
     }
@@ -619,15 +707,17 @@ private:
     TSharedRef<SWidget> Feature(FName Id, const TCHAR* Text)
     {
         const auto Weak = Session;
-        auto Check = SNew(SCheckBox)
-            .IsChecked_Lambda([Weak, Id]() { return Weak.IsValid() && Weak->GetFeature(Id) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+        auto Checked=[Weak,Id]() { return Weak.IsValid() && Weak->GetFeature(Id); };
+        auto Check = SNew(SCheckBox).Style(&AlphaFeatureStyle()).IsFocusable(true)
+            .IsChecked_Lambda([Checked]() { return Checked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
             .OnCheckStateChanged_Lambda([Weak, Id](ECheckBoxState State) { if (auto* S = Weak.Get()) S->SetFeature(Id, State == ECheckBoxState::Checked); })
-            .ForegroundColor(Ink).Padding(FMargin(8, 0))
-            [Label(Text, 12, Ink, true)];
+            .ForegroundColor(Ink).HAlign(HAlign_Fill)
+            [SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)
+                    [SNew(SAlphaCheckGlyph).Checked_Lambda(Checked).Visibility(EVisibility::HitTestInvisible)]
+                + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(Text,12,Ink,true)]];
         Check->SetTag(FName(*FString::Printf(TEXT("AlphaFeature.%s"), *Id.ToString())));
-        return SNew(SBox).HeightOverride(38)
-            [SNew(SBorder).BorderImage(&SoftBrush).BorderBackgroundColor(Cream).Padding(FMargin(10, 2))
-                [Check]];
+        return SNew(SBox).HeightOverride(38)[Check];
     }
 
     TSharedRef<SWidget> Settings()
@@ -636,6 +726,10 @@ private:
         auto Body = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
             + SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0, 16, 0, 0)
                 [Label(TEXT("Hold LMB to charge; release to throw."), 14, Muted)]
+            + SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0, 42, 0, 0)
+                [Label(TEXT("RMB: cancel new held Impact / C4; otherwise detonate deployed C4."), 11, Muted)]
+            + SOverlay::Slot().VAlign(VAlign_Top).HAlign(HAlign_Center).Padding(0, 62, 0, 0)
+                [Label(TEXT("1  Timed    /    2  Impact    /    3  C4    /    C  Camera"), 11, Muted)]
             + SOverlay::Slot().VAlign(VAlign_Top).Padding(0, 86, 0, 0)
                 [SNew(SHorizontalBox)
                     + SHorizontalBox::Slot().FillWidth(1)[Label(TEXT("Master volume"), 14)]
@@ -646,13 +740,15 @@ private:
                     [SNew(SSlider).SliderBarColor(Mint).SliderHandleColor(Mint)
                         .Value_Lambda([Weak]() { return Weak.IsValid() ? Weak->GetVolume() : 1.f; })
                         .OnValueChanged_Lambda([Weak](float Value) { if (auto* S = Weak.Get()) S->SetVolume(Value); })]]
-            + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 178, 0, 0)
+            + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 162, 0, 0)
+                [Sized(Feature(TEXT("cameraShake"),TEXT("Camera shake")),320,38)]
+            + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 222, 0, 0)
                 [Sized(Button(TEXT("Physics tuning (G)"), &UBDAlphaSession::ToggleTuning, 54), 320, 54)]
-            + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 254, 0, 0)
+            + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 298, 0, 0)
                 [Sized(Button(TEXT("Back"), &UBDAlphaSession::Back, 54, Mint), 220, 54)];
         auto PageBody = Page(TEXT("SETTINGS"));
         PageBody->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top)
-            .Padding(0, FMath::Max(320.f, float(DesignSize.Y / 2 - 110)), 0, 0)[Sized(Body, 620, 310)];
+            .Padding(0, FMath::Max(320.f, float(DesignSize.Y / 2 - 110)), 0, 0)[Sized(Body, 620, 356)];
         return PageBody;
     }
 
@@ -721,7 +817,21 @@ private:
         const auto Weak = Session;
         const FName Id = P.Id;
         const float Min = P.Min, Max = P.Max;
-        return SNew(SBox).HeightOverride(54)
+        auto Row = SNew(SBox).HeightOverride(54)
+            .IsEnabled_Lambda([Weak,Id]()
+            {
+                if (!Weak.IsValid()) return false;
+                if (Id==TEXT("ManualBombSizeStep")) return Weak->GetFeature(TEXT("manualBombSize"));
+                if (Id==TEXT("PowerChargeSeconds") || Id==TEXT("ChargeRadiusExponent") || Id==TEXT("ChargeImpulseExponent"))
+                    return !Weak->GetFeature(TEXT("manualBombSize"));
+                if (Id==TEXT("CollisionFuseMultiplier")) return Weak->GetFeature(TEXT("fastFuse"));
+                if (Id==TEXT("GoalAssistRange")) return Weak->GetFeature(TEXT("goalAssist"));
+                if (Id==TEXT("BombBlastTransferMultiplier")) return Weak->GetFeature(TEXT("bombBlastTransfer")) && !Weak->GetFeature(TEXT("chainDetonation"));
+                if (Id==TEXT("BombChargeEnergyPerSecond")) return Weak->GetFeature(TEXT("bombChargeEnergy"));
+                if (Id==TEXT("CratePushEnergyPerSecond") || Id==TEXT("CratePushSpeed") || Id==TEXT("CratePushAcceleration") || Id==TEXT("CratePushMaxAngularSpeed"))
+                    return Weak->GetFeature(TEXT("slowCratePush"));
+                return true;
+            })
             [SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight()
                 [SNew(SHorizontalBox)
@@ -731,7 +841,7 @@ private:
                     {
                         const float V = Weak.IsValid() ? Weak->GetParameter(Id) : 0.f;
                         const FString Name = Id.ToString();
-                        if (Name.EndsWith(TEXT("Size"))) return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V * 100)));
+                        if (Name.EndsWith(TEXT("Size")) || Name == TEXT("ManualBombSizeStep")) return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V * 100)));
                         if (Name.EndsWith(TEXT("Multiplier")) || Name == TEXT("MaxChargeVisualScale"))
                             return FText::FromString(FString::Printf(TEXT("%.2fx"), V));
                         return FText::FromString(V >= 100.f ? FString::Printf(TEXT("%.0f"), V) : FString::Printf(TEXT("%.2f"), V));
@@ -741,6 +851,8 @@ private:
                     [SNew(SSlider).SliderBarColor(Mint).SliderHandleColor(Mint).StepSize(.01f)
                         .Value_Lambda([Weak, Id, Min, Max]() { return Weak.IsValid() ? FMath::Clamp((Weak->GetParameter(Id) - Min) / (Max - Min), 0.f, 1.f) : 0.f; })
                         .OnValueChanged_Lambda([Weak, Id, Min, Max](float V) { if (auto* S = Weak.Get()) S->SetParameter(Id, FMath::Lerp(Min, Max, V)); })]]];
+        Row->SetTag(FName(*FString::Printf(TEXT("AlphaParameter.%s"),*Id.ToString())));
+        return Row;
     }
 
     TSharedRef<SWidget> TuningPanel()
@@ -748,59 +860,121 @@ private:
         const auto Weak = Session;
         const auto* S = Session.Get();
         auto Tabs = SNew(SHorizontalBox);
-        const TCHAR* Names[] = {TEXT("Player"), TEXT("Bomb"), TEXT("Crate")};
-        for (int32 I = 0; I < 3; ++I)
-            Tabs->AddSlot().FillWidth(1).Padding(I == 0 ? 0 : 4, 0, I == 2 ? 0 : 4, 0)
-                [SNew(SAlphaButton).Height(40).FontSize(15).Text(Txt(Names[I]))
+        const TCHAR* Names[] = {TEXT("Player"), TEXT("Bomb"), TEXT("Crate"), TEXT("Energy")};
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+            Tabs->AddSlot().FillWidth(1).Padding(I == 0 ? 0 : 3, 0, I == UE_ARRAY_COUNT(Names)-1 ? 0 : 3, 0)
+                [SNew(SAlphaButton).Height(40).FontSize(13).Text(Txt(Names[I]))
                     .Selected_Lambda([Weak, I]() { return Weak.IsValid() && Weak->TuningTab == I; })
                     .OnClicked_Lambda([Weak, I]() { if (auto* State = Weak.Get()) State->TuningTab = I; return FReply::Handled(); })];
         auto Rows = SNew(SVerticalBox);
+        TSharedRef<SVerticalBox> Destination=Rows;
         auto Section = [&](const TCHAR* Title)
-        { Rows->AddSlot().AutoHeight().Padding(0, 8, 0, 8)[Label(Title, 11, Cream, true)]; };
+        { Destination->AddSlot().AutoHeight().Padding(0,10,0,8)[Label(Title,11,Cream,true)]; };
+        auto Note = [&](const TCHAR* Text)
+        { Destination->AddSlot().AutoHeight().Padding(0,0,0,8)
+            [SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Muted).AutoWrapText(true).Text(Txt(Text))]; };
         auto AddFeature = [&](FName Id, const TCHAR* Title)
-        { Rows->AddSlot().AutoHeight().Padding(2, 0, 2, 8)[Feature(Id, Title)]; };
+        { Destination->AddSlot().AutoHeight().Padding(2,0,2,8)[Feature(Id,Title)]; };
         auto AddParameter = [&](FName Id)
         {
             for (const auto& P : UBDAlphaSession::Parameters())
-                if (P.Id == Id) { Rows->AddSlot().AutoHeight()[Parameter(P)]; break; }
+                if (P.Id==Id) { Destination->AddSlot().AutoHeight()[Parameter(P)]; break; }
         };
-        if (S->TuningTab == 1)
+        auto Fold = [&](FName Id,const TCHAR* Title,TFunctionRef<void()> Build)
         {
+            auto GroupRows=SNew(SVerticalBox);
+            Destination=GroupRows;
+            Build();
+            Destination=Rows;
+            auto Group=SNew(SExpandableArea).InitiallyCollapsed(!TuningExpanded.FindRef(Id))
+                .BorderImage(&SoftBrush).BorderBackgroundColor(Cream)
+                .BodyBorderImage(&SoftBrush).BodyBorderBackgroundColor(Ink)
+                .HeaderPadding(FMargin(10,9)).Padding(FMargin(4,12,4,4)).AllowAnimatedTransition(false)
+                .OnAreaExpansionChanged_Lambda([this,Id](bool Expanded){ TuningExpanded.Add(Id,Expanded); })
+                .HeaderContent()[Label(Title,11,Ink,true)]
+                .BodyContent()[GroupRows];
+            Group->SetTag(FName(*FString::Printf(TEXT("AlphaTuningGroup.%s"),*Id.ToString())));
+            Rows->AddSlot().AutoHeight().Padding(0,0,0,8)[Group];
+        };
+        if (S->TuningTab==0)
+        {
+            Section(TEXT("MOVEMENT"));
+            for (const TCHAR* Id : {TEXT("PlayerSize"),TEXT("MoveSpeed"),TEXT("MovementAcceleration"),TEXT("MovementBraking"),TEXT("AirSteering")}) AddParameter(Id);
+            Section(TEXT("BLAST JUMP"));
+            AddParameter(TEXT("HeldRecoilSpeed")); AddParameter(TEXT("HeldBlastLift"));
+        }
+        else if (S->TuningTab==1)
+        {
+            Section(TEXT("BOMB HANDLING"));
+            AddFeature(TEXT("alwaysHoldBomb"),TEXT("Always hold an unlit bomb"));
+            AddFeature(TEXT("manualBombSize"),TEXT("Manual size: wheel / LB RB"));
+            Note(TEXT("Default: hold an unlit bomb; charging grows power. Manual size is optional."));
+            Section(TEXT("CHARGE & SIZE"));
+            AddParameter(TEXT("ChargeSeconds")); AddParameter(TEXT("PowerChargeSeconds")); AddParameter(TEXT("ManualBombSizeStep"));
+            Note(TEXT("Shorter time = faster charge. Manual size separates power from throw distance."));
             Section(TEXT("AIM PREVIEW"));
-            AddFeature(TEXT("trajectory"), TEXT("Throw trajectory"));
-            AddFeature(TEXT("landingPoint"), TEXT("Landing point"));
-            AddFeature(TEXT("blastPreview"), TEXT("Blast radius preview"));
-            Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
-                [SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Muted).AutoWrapText(true)
-                    .Text(Txt(TEXT("First impact estimate; bombs may roll.")))];
-        }
-        for (const auto& P : UBDAlphaSession::Parameters())
-            if (P.Group == S->TuningTab && P.Id != TEXT("CollisionFuseMultiplier") && P.Id != TEXT("GoalAssistRange"))
+            AddFeature(TEXT("trajectory"),TEXT("Throw trajectory"));
+            AddFeature(TEXT("landingPoint"),TEXT("Landing point"));
+            AddFeature(TEXT("blastPreview"),TEXT("Blast radius preview"));
+            Fold(TEXT("ThrowLimits"),TEXT("Throw speed & height"),[&]()
             {
-                if (S->TuningTab == 1)
-                {
-                    if (P.Id == TEXT("BombSize")) Section(TEXT("BOMB"));
-                    else if (P.Id == TEXT("ChargeSeconds")) Section(TEXT("CHARGED THROW"));
-                    else if (P.Id == TEXT("BlastRadius")) Section(TEXT("CHARGED EXPLOSION"));
-                    else if (P.Id == TEXT("MaxChargeVisualScale")) Section(TEXT("APPEARANCE"));
-                }
-                Rows->AddSlot().AutoHeight()[Parameter(P)];
-                if (S->TuningTab == 1 && P.Id == TEXT("FuseSeconds"))
-                {
-                    AddFeature(TEXT("fastFuse"), TEXT("Short fuse on impact"));
-                    if (S->GetFeature(TEXT("fastFuse"))) AddParameter(TEXT("CollisionFuseMultiplier"));
-                }
-            }
-        if (S->TuningTab == 2)
-        {
-            AddFeature(TEXT("goalAssist"), TEXT("Goal assist"));
-            if (S->GetFeature(TEXT("goalAssist"))) AddParameter(TEXT("GoalAssistRange"));
+                AddParameter(TEXT("MinThrowSpeed")); AddParameter(TEXT("ThrowSpeed"));
+                AddParameter(TEXT("MinThrowLift")); AddParameter(TEXT("ThrowLift"));
+                Note(TEXT("First impact is estimated; bombs may bounce or roll."));
+            });
+            Fold(TEXT("Explosion"),TEXT("Bomb size & explosion limits"),[&]()
+            {
+                AddParameter(TEXT("BombSize")); AddParameter(TEXT("MaxChargeVisualScale"));
+                AddParameter(TEXT("BlastRadius")); AddParameter(TEXT("MaxChargeRadiusMultiplier"));
+                AddParameter(TEXT("BlastImpulse")); AddParameter(TEXT("MaxChargeImpulseMultiplier")); AddParameter(TEXT("PlayerBlastSpeed"));
+            });
+            Fold(TEXT("Fuse"),TEXT("Fuse & impact timing"),[&]()
+            {
+                AddParameter(TEXT("FuseSeconds"));
+                AddFeature(TEXT("fastFuse"),TEXT("Short fuse on impact")); AddParameter(TEXT("CollisionFuseMultiplier"));
+                Note(TEXT("Timed bombs burn independently of charge. Impact explodes on contact; C4 uses RMB."));
+            });
+            Fold(TEXT("Interactions"),TEXT("Bomb-to-bomb interactions"),[&]()
+            {
+                AddFeature(TEXT("allowMultipleBombs"),TEXT("Multiple bombs at once"));
+                AddFeature(TEXT("bombBlastTransfer"),TEXT("Blasts push other bombs"));
+                AddParameter(TEXT("BombBlastTransferMultiplier"));
+                AddFeature(TEXT("chainDetonation"),TEXT("Chain detonation"));
+                Note(TEXT("Chain off: launch live bombs. Chain on: exposed bombs detonate."));
+            });
+            Fold(TEXT("Advanced"),TEXT("Advanced charge curves"),[&]()
+            {
+                AddParameter(TEXT("ChargeThrowExponent")); AddParameter(TEXT("ChargeRadiusExponent")); AddParameter(TEXT("ChargeImpulseExponent"));
+                Note(TEXT("1 = linear. Below 1 grows sooner; above 1 grows later. Power curves are inactive in manual-size mode."));
+            });
         }
-        Rows->AddSlot().AutoHeight().Padding(0, 3, 0, 12)
-            [SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Muted).AutoWrapText(true)
-                .Text(Txt(S->TuningTab == 1
-                    ? TEXT("Size changes live. Charge / fuse / blast edits apply to new bombs.")
-                    : TEXT("Changes apply immediately.")))];
+        else if (S->TuningTab==2)
+        {
+            Section(TEXT("BODY & COLLISION"));
+            AddParameter(TEXT("CrateSize")); AddParameter(TEXT("CrateMass")); AddParameter(TEXT("CrateDamping")); AddParameter(TEXT("CrateWallRestitution"));
+            Section(TEXT("ROTATION"));
+            AddParameter(TEXT("CrateAngularDamping")); AddParameter(TEXT("CrateImpactTorqueScale")); AddParameter(TEXT("CrateMaxAngularSpeed"));
+            Section(TEXT("DELIVERY"));
+            AddFeature(TEXT("goalAssist"),TEXT("Goal assist")); AddParameter(TEXT("GoalAssistRange"));
+        }
+        else if (S->TuningTab==3)
+        {
+            Section(TEXT("ENERGY USE"));
+            AddFeature(TEXT("slowCratePush"),TEXT("Slow crate pushing"));
+            AddFeature(TEXT("bombChargeEnergy"),TEXT("Bomb charging uses energy"));
+            Section(TEXT("ENERGY DISPLAY"));
+            AddFeature(TEXT("energyBar"),TEXT("Screen-bottom horizontal bar"));
+            AddFeature(TEXT("energyArc"),TEXT("Character semicircle arc"));
+            Note(TEXT("Both can be enabled. Full + idle fades out."));
+            Section(TEXT("ENERGY & RECOVERY"));
+            AddParameter(TEXT("EnergyCapacity")); AddParameter(TEXT("EnergyRegenRate")); AddParameter(TEXT("EnergyRegenDelay"));
+            Section(TEXT("CHARGING"));
+            AddParameter(TEXT("BombChargeEnergyPerSecond"));
+            Section(TEXT("CRATE MICRO-ADJUSTMENT"));
+            AddParameter(TEXT("CratePushEnergyPerSecond")); AddParameter(TEXT("CratePushSpeed"));
+            AddParameter(TEXT("CratePushAcceleration")); AddParameter(TEXT("CratePushMaxAngularSpeed"));
+        }
+        Note(S->TuningTab==1 ? TEXT("1 Timed / 2 Impact / 3 C4. C changes view.\nCharge, fuse and blast edits apply to new bombs.") : TEXT("Changes apply immediately."));
         auto Scroll = SNew(SScrollBox).ScrollBarVisibility(EVisibility::Visible)
             .OnUserScrolled_Lambda([this, Tab = S->TuningTab](float Offset) { TuningScroll[Tab] = Offset; })
             + SScrollBox::Slot()[Rows];
@@ -828,7 +1002,8 @@ private:
 
     TSharedRef<SWidget> Help()
     {
-        const bool bAirport = Session->GetCurrentLevelIndex() == 3;
+        const bool bAirport = Session->GetWorld() && Session->GetWorld()->GetAuthGameMode<ABDAlphaAirportGameMode>();
+        const bool bMirror = UBDAlphaSession::IsMirrorLevelIndex(Session->GetCurrentLevelIndex());
         FLinearColor HelpColor = Ink;
         HelpColor.A = .94f;
         return Sized(SNew(SBorder).BorderImage(&SoftBrush).BorderBackgroundColor(HelpColor).Padding(FMargin(18, 16))
@@ -839,12 +1014,25 @@ private:
                 + SVerticalBox::Slot().AutoHeight()[Label(TEXT("WASD  Move    /    Mouse  Aim"), 14)]
                 + SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
                     [Label(TEXT("Hold LMB: pick up / charge    Release LMB: throw"), 14)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
+                    [Label(TEXT("1  Timed    /    2  Impact    /    3  C4    /    C  Camera"), 12, Mint)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+                    [Label(TEXT("RMB: cancel new held Impact / C4; otherwise detonate deployed C4."), 11, Muted)]
                 + SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
                     [Label(TEXT("ESC  Pause    /    R  Replay    /    H  Hide UI    /    G  Tuning"), 11, Muted)]
                 + SVerticalBox::Slot().AutoHeight().Padding(0, bAirport ? 14 : 0, 0, 0)
-                    [SNew(STextBlock).Text(Txt(TEXT("Q  Smoke bomb    /    E  Activate engine")))
+                    [SNew(STextBlock).Text(Txt(TEXT("Bombs clear airflow    /    E  Use switch    /    F8  Demo")))
                         .Font(Font(12)).ColorAndOpacity(Mint)
-                        .Visibility(bAirport ? EVisibility::HitTestInvisible : EVisibility::Collapsed)]], 660, bAirport ? 160 : 122);
+                        .Visibility(bAirport ? EVisibility::HitTestInvisible : EVisibility::Collapsed)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0, bMirror ? 14 : 0, 0, 0)
+                    [SNew(STextBlock).Text(Txt(TEXT("Click mirror base: rotate 90 deg / Click edge emitter: swap walls.")))
+                        .Font(Font(11)).ColorAndOpacity(Mint)
+                        .Visibility(bMirror ? EVisibility::HitTestInvisible : EVisibility::Collapsed)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0, bMirror ? 8 : 0, 0, 0)
+                    [SNew(STextBlock).Text(Txt(TEXT("Replay restores layout.")))
+                        .Font(Font(11)).ColorAndOpacity(Muted)
+                        .Visibility(bMirror ? EVisibility::HitTestInvisible : EVisibility::Collapsed)]],
+            660, bMirror ? 236 : bAirport ? 218 : 180);
     }
 
     TSharedRef<SWidget> Playing()
@@ -853,11 +1041,28 @@ private:
         auto Overlay = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible);
         if (!Session->IsHUDVisible()) return Overlay;
         Overlay->AddSlot()[SNew(SAlphaGoalProgress).Session(Session.Get()).Visibility(EVisibility::HitTestInvisible)];
-        if (Session->GetCurrentLevelIndex() == 3)
+        if (Session->GetWorld() && Session->GetWorld()->GetAuthGameMode<ABDAlphaAirportGameMode>())
             Overlay->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(18, 18, 0, 0)
-                [Sized(SNew(SAlphaAirportFeedback).Session(Session.Get()), 230, 91)];
+                [SNew(SBox).WidthOverride(230)[SNew(SAlphaAirportFeedback).Session(Session.Get())]];
         const bool Sidebar = Session->IsTuningVisible();
         auto Controls = SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)
+                [SNew(SBorder).BorderImage(&SoftBrush).BorderBackgroundColor(Ink).Padding(FMargin(12, 9))
+                    .Visibility(EVisibility::HitTestInvisible)
+                    [SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(Cream)
+                        .Text_Lambda([Weak]()
+                        {
+                            UWorld* World = Weak.IsValid() ? Weak->GetWorld() : nullptr;
+                            const auto* Mode = World ? World->GetAuthGameMode<ABDGameMode>() : nullptr;
+                            const auto* Player = World ? Cast<ABDCharacter>(UGameplayStatics::GetPlayerPawn(World, 0)) : nullptr;
+                            if (!Mode || !Player) return FText::GetEmpty();
+                            switch (Mode->GetSelectedBombType(Player))
+                            {
+                            case EBDBombType::Impact: return Txt(TEXT("NEXT: 2  IMPACT"));
+                            case EBDBombType::Remote: return Txt(TEXT("NEXT: 3  C4"));
+                            default: return Txt(TEXT("NEXT: 1  TIMED"));
+                            }
+                        })]]
             + SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)
                 [Sized(SNew(SAlphaButton).Text(Txt(TEXT("?"))).Height(48)
                     .Selected_Lambda([Weak]() { return Weak.IsValid() && Weak->bShowHelp; })

@@ -42,6 +42,10 @@ public:
     ABDBomb* GetBombForPlayer(const ABDCharacter* Player) const;
     int32 GetOwnedBombCount(const ABDCharacter* Player) const;
     void AssignBomb(ABDBomb* Bomb,ABDCharacter* Player);
+    void SetSelectedBombType(ABDCharacter* Player, EBDBombType Type);
+    EBDBombType GetSelectedBombType(const ABDCharacter* Player) const;
+    bool CancelHeldBomb(ABDCharacter* Player);
+    void DetonateRemoteBombs(ABDCharacter* Player);
     const FBDPhysicsSettings& GetPhysicsSettings() const { return PhysicsSettings; }
     bool ApplyPhysicsSettings(const FBDPhysicsSettings& Settings);
     bool IsPlayground() const { return bAlphaPlayground; }
@@ -70,6 +74,7 @@ private:
     UPROPERTY() FBDPhysicsSettings PhysicsSettings;
     UPROPERTY() TMap<TObjectPtr<ABDBomb>,TObjectPtr<ABDCharacter>> BombOwners;
     UPROPERTY() TMap<TObjectPtr<ABDCharacter>,TObjectPtr<ABDBomb>> PlayerBombs;
+    UPROPERTY() TMap<TObjectPtr<ABDCharacter>,EBDBombType> SelectedBombTypes;
     void RefreshPrimaryBomb();
     void SyncLegacyParameters();
     float SettledFor = 0.f;
