@@ -200,6 +200,11 @@ ABDBlastFlash::ABDBlastFlash()
     Ring->SetupAttachment(Root);
     BDVisuals::Shape(Ring,TEXT("Cube"));
     Ring->SetCastShadow(false);
+    Sparks=CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("BlastSparks"));
+    Sparks->SetupAttachment(Root);
+    BDVisuals::Shape(Sparks,TEXT("Cube"));
+    Sparks->SetCastShadow(false);
+    Sparks->SetCanEverAffectNavigation(false);
     Flash=CreateDefaultSubobject<UPointLightComponent>(TEXT("BlastLight"));
     Flash->SetupAttachment(Root);
     Flash->SetLightColor(FLinearColor(1.f,.45f,.08f));
@@ -215,13 +220,27 @@ void ABDBlastFlash::BeginPlay()
         RingMaterial=UMaterialInstanceDynamic::Create(Base,this);
         RingMaterial->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.f,.60f,.12f));
         Ring->SetMaterial(0,RingMaterial);
+        SparkMaterial=UMaterialInstanceDynamic::Create(Base,this);
+        SparkMaterial->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.f,.45f,.06f));
+        Sparks->SetMaterial(0,SparkMaterial);
     }
     else
     {
         BDVisuals::Material(Ring,TEXT("BombGlow"));
         RingMaterial=BDVisuals::Tint(Ring,FLinearColor(1.f,.60f,.12f),true);
+        BDVisuals::Material(Sparks,TEXT("BombGlow"));
+        SparkMaterial=BDVisuals::Tint(Sparks,FLinearColor(1.f,.45f,.06f),true);
     }
     for (int32 I=0;I<64;++I) Ring->AddInstance(FTransform::Identity);
+    FRandomStream Pattern(static_cast<int32>(GetUniqueID()));
+    for (int32 I=0;I<14;++I)
+    {
+        const float Angle=2.f*PI*(I+Pattern.FRandRange(-.3f,.3f))/14.f;
+        SparkDirections.Add(FVector(FMath::Cos(Angle),FMath::Sin(Angle),Pattern.FRandRange(.65f,1.25f)));
+        SparkLifetimes.Add(Pattern.FRandRange(.38f,.58f));
+        SparkSizes.Add(Pattern.FRandRange(.75f,1.25f));
+        Sparks->AddInstance(FTransform::Identity);
+    }
     UpdatePresentation();
 }
 void ABDBlastFlash::Configure(float RadiusCentimetres,float FloorHeightCentimetres)
@@ -235,11 +254,12 @@ void ABDBlastFlash::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     Age += DeltaSeconds;
     UpdatePresentation();
-    if (Age>=.4f) Destroy();
+    if (Age>=.6f) Destroy();
 }
 void ABDBlastFlash::UpdatePresentation()
 {
     const float T=FMath::Clamp(Age/.4f,0.f,1.f);
+    Ring->SetVisibility(Age<.4f);
     const float Size=Radius*(1.f-FMath::Pow(1.f-T,3.f));
     Ring->SetWorldLocation(FVector(GetActorLocation().X,GetActorLocation().Y,FloorHeight+12.f));
     for (int32 I=0;I<Ring->GetInstanceCount();++I)
@@ -253,6 +273,23 @@ void ABDBlastFlash::UpdatePresentation()
         const FTransform Transform(Delta.Rotation(),(From+To)*.5f,FVector(FMath::Max(.001f,Delta.Size()/100.f),.14f,.02f));
         Ring->UpdateInstanceTransform(I,Transform,false,I==Ring->GetInstanceCount()-1,true);
     }
+    // Small ballistic embers are purely presentation: no rigid bodies, traces,
+    // overlaps or forces. The existing floor ring and flash still end at 0.4 s.
+    const float Speed=FMath::Clamp(Radius*.65f,140.f,360.f);
+    const float OriginZ=FMath::Max(0.f,FloorHeight+14.f-GetActorLocation().Z);
+    for (int32 I=0;I<Sparks->GetInstanceCount();++I)
+    {
+        const float Life=SparkLifetimes[I];
+        const float Time=FMath::Min(Age,Life);
+        const FVector Velocity=FVector(SparkDirections[I].X*Speed,SparkDirections[I].Y*Speed,SparkDirections[I].Z*280.f);
+        const FVector Gravity(0,0,-850.f);
+        const FVector Position=FVector(0,0,OriginZ)+Velocity*Time+Gravity*(.5f*Time*Time);
+        const float Fade=FMath::Clamp(1.f-Age/Life,0.f,1.f);
+        const float SparkScale=SparkSizes[I]*FMath::Sqrt(Fade);
+        const FTransform Transform((Velocity+Gravity*Time).Rotation(),Position,FVector(.12f,.035f,.035f)*SparkScale);
+        Sparks->UpdateInstanceTransform(I,Transform,false,I==Sparks->GetInstanceCount()-1,true);
+    }
+    if (SparkMaterial) SparkMaterial->SetScalarParameterValue(TEXT("Opacity"),FMath::Clamp(1.f-Age/.6f,0.f,1.f));
     if (RingMaterial) RingMaterial->SetScalarParameterValue(TEXT("Opacity"),1.f-T);
     Flash->SetAttenuationRadius(Radius*2.f);
     Flash->SetIntensity((1.f-T)*5.f);

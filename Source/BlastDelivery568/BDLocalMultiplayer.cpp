@@ -192,6 +192,16 @@ bool UBDLocalMultiplayer::RouteInput(const FInputKeyEventArgs& Event)
     {
         if (Seat.Device!=Event.InputDevice.GetId() || !Seat.bConnected) continue;
         const FKey Key=Event.Key;
+        if (Key==EKeys::Gamepad_LeftShoulder || Key==EKeys::Gamepad_RightShoulder)
+        {
+            // One notch per physical press, addressed only to this controller's courier.
+            const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+            const bool bCanAdjust=Mode && Mode->IsGameplayInputAllowed() && !UGameplayStatics::IsGamePaused(this)
+                && (!Session || (Session->GetScreen()==EBDAlphaScreen::Playing && !Session->IsTuningVisible()));
+            if (Event.Event==IE_Pressed && bCanAdjust && Seat.bArmed && Seat.Player.IsValid() && !Seat.Player->IsRecovering())
+                Seat.Player->AdjustManualBombSize(Key==EKeys::Gamepad_RightShoulder ? 1.f : -1.f);
+            break;
+        }
         if (Key==EKeys::Gamepad_LeftX) Seat.Move.X=Event.AmountDepressed;
         else if (Key==EKeys::Gamepad_LeftY) Seat.Move.Y=-Event.AmountDepressed;
         else if (Key==EKeys::Gamepad_RightX) Seat.Aim.X=Event.AmountDepressed;

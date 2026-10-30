@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "BDCharacter.h"
 #include "BDGameMode.h"
-#include "GameFramework/HUD.h"
+#include "BDHUD.h"
 #include "BDJungle.generated.h"
 
 class UBoxComponent;
@@ -166,7 +166,7 @@ private:
 };
 
 UCLASS()
-class BLASTDELIVERY568_API ABDJungleHUD : public AHUD
+class BLASTDELIVERY568_API ABDJungleHUD : public ABDHUD
 {
     GENERATED_BODY()
 public:

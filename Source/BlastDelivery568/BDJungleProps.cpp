@@ -1,5 +1,6 @@
 #include "BDJungleProps.h"
 #include "BDBomb.h"
+#include "BDAudio.h"
 #include "BDVisuals.h"
 #include "Components/BoxComponent.h"
 
@@ -112,7 +113,12 @@ void ABDJungleDoor::Pose()
     LeftHinge->SetRelativeRotation(FRotator(0,Angle,0));
     RightHinge->SetRelativeRotation(FRotator(0,-Angle,0));
 }
-void ABDJungleDoor::BeginOpening() { if (!bOpen) bOpening=true; }
+void ABDJungleDoor::BeginOpening()
+{
+    if (bOpen || bOpening) return;
+    bOpening=true;
+    BDAudio::Play(this,EBDSound::KeyUnlock,this);
+}
 void ABDJungleDoor::ResetDoor()
 {
     bOpen=bOpening=false; OpenTime=0.f;

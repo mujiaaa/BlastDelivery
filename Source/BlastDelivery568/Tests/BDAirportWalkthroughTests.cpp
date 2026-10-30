@@ -253,7 +253,7 @@ public:
         Mode=World ? World->GetAuthGameMode<FMode>() : nullptr;
         if(Deadline==0.) Deadline=FPlatformTime::Seconds()+420.;
         if(FPlatformTime::Seconds()>Deadline) { Test->AddError(TEXT("Assisted Airport action chain timed out")); return Done(); }
-        if(!bRequested && Session) { bRequested=true; Session->ResetTuning(); Session->StartLevel(3); return false; }
+        if(!bRequested && Session) { bRequested=true; Session->ResetTuning(); Session->StartLevel(UBDAlphaSession::AirportLevelIndex); return false; }
         if(!Mode || !Mode->IsRoomReady() || !Session) return false;
         if(!PC)
         {

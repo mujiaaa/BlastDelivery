@@ -30,16 +30,27 @@ public:
     void ApplyExternalBlast(const FVector& VelocityChange);
     const FBDPhysicsSettings& GetProfile() const { return Profile; }
     float GetChargeFraction() const;
+    float GetPowerFraction() const;
+    bool UsesManualSize() const { return !bBanana && Profile.bManualBombSize; }
+    bool SetManualSizeFraction(float Fraction);
+    static bool FindClearHoldingPosition(const ABDCharacter* Character, float Radius, FVector& Position,
+        const AActor* IgnoredActor = nullptr);
     FVector GetThrowVelocity(const FVector& Forward) const;
     FBDPhysicsSettings GetExplosionProfile() const;
     float GetChargeVisualScale() const;
     float GetWorldRadius() const;
+    EBDBombType GetBombType() const { return BombType; }
+    bool HasTimedFuse() const { return !bBanana && BombType == EBDBombType::Timed; }
+    bool HasBeenDeployed() const { return bHasBeenDeployed; }
+    bool IsDeployedRemote() const { return !bBanana && BombType == EBDBombType::Remote && bHasBeenDeployed && !IsHeld() && !bExploded; }
+    void QueueChainExplosion();
     ABDCharacter* GetHolder() const;
     bool WasThrown() const { return bThrown; }
     bool HasCollisionFuseAccelerated() const { return bCollisionFuseAccelerated; }
     float GetFuseBurnRate() const { return bCollisionFuseAccelerated ? Profile.CollisionFuseMultiplier : 1.f; }
     void Explode();
     void MakeBanana();
+    // Jungle fruit uses the existing physical body without consuming a bomb slot.
     void DropAsBananaFood();
     bool IsBanana() const { return bBanana; }
     bool IsBeingEaten() const { return Consumer.IsValid(); }
@@ -61,13 +72,22 @@ private:
     UPROPERTY() TObjectPtr<UPhysicalMaterial> ContactMaterial;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ShellMaterial;
     FBDPhysicsSettings Profile;
+    EBDBombType BombType = EBDBombType::Timed;
+    bool bHasBeenDeployed = false;
+    bool bChainQueued = false;
     float RemainingFuse = 4.f;
     float InitialFuse = 4.f;
     float HeldChargeSeconds = 0.f;
+    float ManualSizeFraction = 0.f;
     float AppliedChargeScale = 1.f;
     bool bExploded = false;
     bool bThrown = false;
     bool bCollisionFuseAccelerated = false;
+    FVector AudioIncomingVelocity = FVector::ZeroVector;
+    float BananaPushSoundUntil = 0.f;
+    bool bBananaHasLanded = false;
+    bool IsAudioGrounded() const;
+    void UpdateAudio();
     void FollowHolder();
     void ClearCharacterIgnore();
     void UpdateChargeSize();

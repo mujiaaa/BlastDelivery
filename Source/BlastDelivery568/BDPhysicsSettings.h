@@ -3,6 +3,14 @@
 #include "CoreMinimal.h"
 #include "BDPhysicsSettings.generated.h"
 
+UENUM(BlueprintType)
+enum class EBDBombType : uint8
+{
+    Timed,
+    Impact,
+    Remote
+};
+
 // Designer values use the Unity Alpha's metres, seconds, kilograms and radians.
 // Conversion to Unreal centimetres happens at the simulation boundary, not in UI.
 USTRUCT(BlueprintType)
@@ -18,8 +26,29 @@ struct BLASTDELIVERY568_API FBDPhysicsSettings
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float BlastControlLock = .48f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float AirDrag = 1.15f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float AirSteering = 2.f;
+    // Independent playtest switches share one energy pool per courier.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bSlowCratePush = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bBombChargeEnergy = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bShowEnergyBar = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bShowEnergyArc = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float EnergyCapacity = 100.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float EnergyRegenRate = 22.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float EnergyRegenDelay = .8f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BombChargeEnergyPerSecond = 18.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float CratePushEnergyPerSecond = 24.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float CratePushSpeed = .35f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float CratePushAcceleration = 1.8f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float CratePushMaxAngularSpeed = .6f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float FuseSeconds = 4.f;
+    // The default ready bomb is unlit; holding LMB lights and grows it.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bAlwaysHoldBomb = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bManualBombSize = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bCameraShake = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bChargeCameraZoom = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bOcclusionFade = true;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float ChargeSeconds = 2.4f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float PowerChargeSeconds = 2.4f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float ManualBombSizeStep = .1f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float MinThrowSpeed = .8f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float MinThrowLift = .3f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float ThrowSpeed = 10.f;
@@ -33,6 +62,10 @@ struct BLASTDELIVERY568_API FBDPhysicsSettings
     UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bShowTrajectory = true;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bShowLandingPoint = true;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bShowBlastRadius = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bAllowMultipleBombs = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bBombBlastTransfer = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bChainDetonation = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite) float BombBlastTransferMultiplier = 1.f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float BombRadius = .38f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float BombMass = .7f;
     UPROPERTY(EditAnywhere, BlueprintReadWrite) float BombPushAcceleration = 35.f;

@@ -76,8 +76,13 @@ public:
     void Configure(float RadiusCentimetres,float FloorHeightCentimetres=0.f);
 private:
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Ring;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Sparks;
     UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
     UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RingMaterial;
+    UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SparkMaterial;
+    TArray<FVector> SparkDirections;
+    TArray<float> SparkLifetimes;
+    TArray<float> SparkSizes;
     float Age = 0.f;
     float Radius = 360.f;
     float FloorHeight = 0.f;

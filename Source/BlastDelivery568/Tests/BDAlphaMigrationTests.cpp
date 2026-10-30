@@ -48,9 +48,9 @@ class FRun : public IAutomationLatentCommand
         {
         case 0: return Cast<ABDTutorialGameMode>(Mode)!=nullptr;
         case 1: return Cast<ABDAlphaPlaygroundGameMode>(Mode) && Cast<ABDAlphaPlaygroundGameMode>(Mode)->IsRoomReady();
-        case 2: return Cast<ABDAlphaMirrorGameMode>(Mode) && Cast<ABDAlphaMirrorGameMode>(Mode)->IsRoomReady();
-        case 3: return Cast<ABDAlphaAirportGameMode>(Mode) && Cast<ABDAlphaAirportGameMode>(Mode)->IsRoomReady();
-        case 4: return Cast<ABDJungleGameMode>(Mode)!=nullptr;
+        case UBDAlphaSession::FirstMirrorLevelIndex: return Cast<ABDAlphaMirrorGameMode>(Mode) && Cast<ABDAlphaMirrorGameMode>(Mode)->IsRoomReady();
+        case UBDAlphaSession::AirportLevelIndex: return Cast<ABDAlphaAirportGameMode>(Mode) && Cast<ABDAlphaAirportGameMode>(Mode)->IsRoomReady();
+        case UBDAlphaSession::JungleLevelIndex: return Cast<ABDJungleGameMode>(Mode)!=nullptr;
         default: return false;
         }
     }
@@ -139,7 +139,7 @@ public:
         {
             if (World->GetTimeSeconds()-WorldMark<.3f) return false;
             if (!Test->TestNotNull(TEXT("Dropped bomb remains present after contacting the floor"),Bomb.Get())) { ClearProbe(); return true; }
-            Test->TestFalse(TEXT("A fresh right-click drop does not trigger throw-only fast fuse"),Bomb->HasCollisionFuseAccelerated());
+            Test->TestFalse(TEXT("An internal drop does not trigger throw-only fast fuse"),Bomb->HasCollisionFuseAccelerated());
             Test->TestEqual(TEXT("Dropped bomb uses its normal burn rate"),Bomb->GetFuseBurnRate(),1.f);
             ClearProbe();
             if (++Level<UBDAlphaSession::LevelCount) { Stage=0; return false; }
@@ -183,11 +183,12 @@ public:
             Key(PC,EKeys::LeftMouseButton,IE_Released);
             Test->TestTrue(TEXT("Main menu left release throws the same bomb"),Bomb->WasThrown() && !Bomb->IsHeld());
             Bomb->Destroy(); Bomb.Reset(); PC->ResetBombInput();
-            Key(PC,EKeys::RightMouseButton,IE_Pressed); Bomb=Mode->GetBombForPlayer(Player);
-            if (!Test->TestNotNull(TEXT("Main menu right press holds another bomb"),Bomb.Get())) return true;
+            const int32 UsedBeforeRight=Mode->BombsUsed;
+            Key(PC,EKeys::RightMouseButton,IE_Pressed);
             Key(PC,EKeys::RightMouseButton,IE_Released);
-            Test->TestTrue(TEXT("Main menu right release drops instead of throws"),!Bomb->IsHeld() && !Bomb->WasThrown());
-            Bomb->Destroy(); Bomb.Reset(); PC->ResetBombInput();
+            Test->TestNull(TEXT("RMB does not spawn a bomb in the current charged-throw controls"),Mode->GetBombForPlayer(Player));
+            Test->TestEqual(TEXT("RMB leaves usage unchanged"),Mode->BombsUsed,UsedBeforeRight);
+            PC->ResetBombInput();
             Test->TestFalse(TEXT("Main menu interaction remains unpaused"),UGameplayStatics::IsGamePaused(World));
             return true;
         }

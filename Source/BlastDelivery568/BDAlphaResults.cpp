@@ -1,4 +1,5 @@
 #include "BDAlphaResults.h"
+#include "BDResults3D.h"
 #include "BDAlphaSession.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
@@ -17,8 +18,6 @@ const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(255, 153, 41));
 // Let Slate round by each element's own half-height. A fixed radius larger than
 // the painted bounds can discard the entire rounded-box fill on UE's shader.
 const FSlateRoundedBoxBrush CircleBrush(FLinearColor::White);
-const FSlateRoundedBoxBrush BoxBrush(FLinearColor::White, 3.f);
-constexpr float BodyRadius = 77.f;
 
 float Noise(int32 Index, int32 Salt)
 {
@@ -80,13 +79,12 @@ void Star(FSlateWindowElementList& Elements, int32& Layer, const FGeometry& G,
 class SAlphaResultsEffect : public SLeafWidget
 {
 public:
-    SLATE_BEGIN_ARGS(SAlphaResultsEffect) : _Session(nullptr), _Rain(false) {}
+    SLATE_BEGIN_ARGS(SAlphaResultsEffect) : _Session(nullptr) {}
         SLATE_ARGUMENT(UBDAlphaSession*, Session)
-        SLATE_ARGUMENT(bool, Rain)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args)
     {
-        Session = Args._Session; bRain = Args._Rain;
+        Session = Args._Session;
         SetCanTick(true);
         SetVisibility(EVisibility::HitTestInvisible);
         SetClipping(EWidgetClipping::ClipToBounds);
@@ -107,13 +105,12 @@ public:
         FSlateWindowElementList& Elements, int32 Layer, const FWidgetStyle&, bool) const override
     {
         if (!Session.IsValid()) return Layer;
-        return bRain ? PaintRain(Elements, Layer, G) : PaintStars(Elements, Layer, G);
+        return PaintStars(Elements, Layer, G);
     }
 private:
     TWeakObjectPtr<UBDAlphaSession> Session;
     int32 Revision = -1;
     double Elapsed = 0;
-    bool bRain = false;
 
     int32 PaintStars(FSlateWindowElementList& E, int32 Layer, const FGeometry& G) const
     {
@@ -166,80 +163,15 @@ private:
         return Layer;
     }
 
-    void PaintBomb(FSlateWindowElementList& E, int32& Layer, const FGeometry& G,
-        FVector2D Center, float Rotation, float Squash) const
-    {
-        const FVector2D Radii(BodyRadius * (1 + Squash), BodyRadius * (1 - Squash));
-        const float A = FMath::DegreesToRadians(Rotation);
-        const auto Rotate = [Center, A](FVector2D P)
-        { return Center + FVector2D(P.X * FMath::Cos(A) - P.Y * FMath::Sin(A), P.X * FMath::Sin(A) + P.Y * FMath::Cos(A)); };
-        Circle(E, Layer, G, Center + FVector2D(5, 9), Radii, Alpha(ResultInk, .4f));
-        // Fuse and cap are behind the ball, giving the falling silhouettes a clear spin.
-        const TArray<FVector2D> Fuse = {Rotate(FVector2D(0, -65)), Rotate(FVector2D(4, -91)),
-            Rotate(FVector2D(20, -108)), Rotate(FVector2D(27, -130))};
-        FSlateDrawElement::MakeLines(E, ++Layer, G.ToPaintGeometry(), Fuse, ESlateDrawEffect::None, Cream, true, 9.f);
-        Circle(E, Layer, G, Rotate(FVector2D(0, -67)), FVector2D(25, 19), Cream);
-        Circle(E, Layer, G, Center, Radii, Cream);
-        Circle(E, Layer, G, Center, Radii - FVector2D(5, 5), ResultInk);
-        Circle(E, Layer, G, Center + FVector2D(-5, -6), (Radii - FVector2D(12, 12)), Teal);
-        Circle(E, Layer, G, Center + FVector2D(-25, -29), FVector2D(16, 10), Alpha(Cream, .75f));
-        Circle(E, Layer, G, Center + FVector2D(22, 28), FVector2D(25, 7), Alpha(ResultInk, .28f));
-        Star(E, Layer, G, Rotate(FVector2D(27, -130)), 13.f, 1.f, Amber);
-    }
 
-    int32 PaintRain(FSlateWindowElementList& E, int32 Layer, const FGeometry& G) const
-    {
-        const int32 Count = FMath::Max(0, Session->GetResultBombsUsed());
-        if (Count == 0 || Elapsed < .12) return Layer;
-        const FVector2D Size = G.GetLocalSize();
-        const float Pitch = BodyRadius * 2.12f;
-        const int32 Columns = FMath::Clamp(FMath::FloorToInt((Size.X - 42) / Pitch - .5), 1, Count);
-        const float Left = (Size.X - (Columns + .5) * Pitch) * .5;
-        const float Speed = FMath::Clamp(FMath::Sqrt(Count / 45.f), 1.f, 9.f);
-        const float FallDuration = FMath::Sqrt(2 * (Size.Y + 70) / 1450) / Speed;
-        const float SettleDuration = .62f / Speed;
-        const double Interval = (.80 + FMath::Min(3.2, FMath::Sqrt(double(Count)) * .08)) / Count;
-        const int32 Spawned = FMath::Min(Count, FMath::FloorToInt((Elapsed - .12) / Interval) + 1);
-        // Each counted bomb is emitted. Once rows overflow above the screen they
-        // are analytically asleep; no actors or thousands of Slate widgets accumulate.
-        const int32 VisibleRows = FMath::CeilToInt((Size.Y + BodyRadius * 2) / (BodyRadius * 1.78f));
-        const int32 Visible = FMath::Min(Spawned, VisibleRows * Columns);
-        for (int32 I = 0; I < Visible; ++I)
-        {
-            const int32 Row = I / Columns;
-            // Reverse alternating rows keeps every slot unique while mixing the rain.
-            const int32 Column = Row % 2 ? Columns - 1 - I % Columns : I % Columns;
-            const FVector2D Rest(Left + (Column + .5 + (Row % 2) * .5) * Pitch,
-                Size.Y - 7 - BodyRadius - Row * BodyRadius * 1.78f);
-            const float Age = float(Elapsed - (.12 + I * Interval));
-            const float Fall = FMath::Clamp(Age / FallDuration, 0.f, 1.f);
-            const float Bounce = FMath::Clamp((Age - FallDuration) / SettleDuration, 0.f, 1.f);
-            const float SourceX = FMath::Clamp(float(Rest.X + (Noise(I, 1) - .5f) * 350), BodyRadius + 8, float(Size.X) - BodyRadius - 8);
-            FVector2D Position(FMath::Lerp(double(SourceX), Rest.X, Smooth(Fall)),
-                FMath::Lerp(FMath::Min(double(-BodyRadius * 3), Rest.Y - BodyRadius * 4), Rest.Y, double(Fall * Fall)));
-            float Rotation = FMath::Lerp((Noise(I, 2) - .5f) * 170, (Noise(I, 3) - .5f) * 32, Smooth(Fall));
-            float Squash = 0;
-            if (Fall >= 1 && Bounce < 1)
-            {
-                const float Envelope = FMath::Square(1 - Bounce);
-                Position.Y -= FMath::Abs(FMath::Sin(Bounce * PI * 3)) * BodyRadius * 1.2 * Envelope;
-                Position.X += FMath::Sin(Bounce * PI * 4) * BodyRadius * .22 * Envelope;
-                Rotation += FMath::Sin(Bounce * PI * 4) * 12 * Envelope;
-                Squash = FMath::Exp(-Bounce * 20) * .18f;
-            }
-            Position.X = FMath::Clamp(Position.X, double(BodyRadius + 4), Size.X - BodyRadius - 4);
-            PaintBomb(E, Layer, G, Position, Rotation, Squash);
-        }
-        return Layer;
-    }
 };
 }
 
 TSharedRef<SWidget> BDAlphaResults::Stars(UBDAlphaSession* Session)
 {
-    return SNew(SAlphaResultsEffect).Session(Session).Rain(false);
+    return SNew(SAlphaResultsEffect).Session(Session);
 }
 TSharedRef<SWidget> BDAlphaResults::BombRain(UBDAlphaSession* Session)
 {
-    return SNew(SAlphaResultsEffect).Session(Session).Rain(true);
+    return BDResults3D::BombRain(Session);
 }

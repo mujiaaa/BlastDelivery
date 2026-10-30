@@ -1,5 +1,6 @@
 #include "BDJungle.h"
 #include "BDJungleProps.h"
+#include "BDAudio.h"
 #include "BDBomb.h"
 #include "BDCrate.h"
 #include "BDPlayerController.h"
@@ -61,6 +62,7 @@ bool ABDJungleCharacter::StartSlide(float Distance, float Speed)
     ConsumeMovementInputVector();
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
+    BDAudio::Play(this,EBDSound::PeelSlip,this);
     return true;
 }
 
@@ -160,6 +162,7 @@ void ABDBananaPeel::Tick(float DeltaSeconds)
             const float Speed = FMath::Max(600.f,Velocity.Size2D()+330.f);
             Box->Mesh->SetPhysicsLinearVelocity(Direction*Speed+FVector(0,0,Velocity.Z));
             bConsumed = true;
+            BDAudio::Play(this,EBDSound::PeelCrush,this);
             for (auto& Part:Pieces) Part->SetVisibility(false);
             GetWorld()->SpawnActor<ABDJungleSkidMark>(GetActorLocation(),Direction.Rotation());
             return;
@@ -279,6 +282,7 @@ void ABDWildMan::BeginPlay()
 }
 void ABDWildMan::EndPlay(const EEndPlayReason::Type Reason)
 {
+    BDAudio::Stop(this);
     if (Food.IsValid() && Food->GetOwner()==this) Food->Destroy();
     Super::EndPlay(Reason);
 }
@@ -296,6 +300,7 @@ float ABDWildMan::GetEatingRemaining() const
 void ABDWildMan::Attract(const FVector& Position, float Seconds)
 {
     if (IsEating()) return;
+    BDAudio::Loop(this,EBDSound::KeeperChew,false);
     if (MealLifeSpan>0.f) { SetLifeSpan(MealLifeSpan); MealLifeSpan=0.f; }
     Food.Reset();
     EatingStarted = -1.f;
@@ -307,6 +312,7 @@ void ABDWildMan::Attract(const FVector& Position, float Seconds)
 void ABDWildMan::AttractBanana(ABDBomb* Banana)
 {
     if (IsEating() || !IsValid(Banana) || !Banana->IsRestingBanana() || Food.Get()==Banana) return;
+    BDAudio::Loop(this,EBDSound::KeeperChew,false);
     Food = Banana;
     ScentTime = .9f;
     EatingStarted = -1.f;
@@ -315,6 +321,7 @@ void ABDWildMan::AttractBanana(ABDBomb* Banana)
 }
 void ABDWildMan::ResetPuzzle()
 {
+    BDAudio::Stop(this);
     if (Food.IsValid() && Food->GetConsumer()==this) Food->Destroy();
     Food.Reset(); EatingStarted=-1.f; DistractedUntil=0.f; ScentTime=0.f;
     bChasing=false; NextDecision=0.f;
@@ -327,6 +334,7 @@ void ABDWildMan::ReturnHome()
 {
     // A player capture must not cancel the eating window or orphan carried food.
     if (IsEating()) return;
+    BDAudio::Loop(this,EBDSound::KeeperChew,false);
     if (MealLifeSpan>0.f) { SetLifeSpan(MealLifeSpan); MealLifeSpan=0.f; }
     Food.Reset();
     EatingStarted = -1.f;
@@ -367,6 +375,11 @@ void ABDWildMan::Tick(float DeltaSeconds)
     auto* Mode = GetWorld()->GetAuthGameMode<ABDJungleGameMode>();
     auto* Player = Cast<ABDJungleCharacter>(UGameplayStatics::GetPlayerPawn(this,0));
     auto* AI = Cast<AAIController>(GetController());
+    // Refresh only while a real meal is being consumed; the audio manager
+    // also releases the loop on pause, actor teardown, or a missing refresh.
+    const bool bAudibleMeal = Mode && Mode->Settings && Player && AI &&
+        Mode->IsGameplayInputAllowed() && JungleIsPlaying(GetWorld()) && IsEating();
+    BDAudio::Loop(this,EBDSound::KeeperChew,bAudibleMeal);
     if (!Mode || !Mode->Settings || !Player || !AI) return;
     if (!Mode->IsGameplayInputAllowed() || !JungleIsPlaying(GetWorld())) { AI->StopMovement(); return; }
     const float Now = GetWorld()->GetTimeSeconds();
@@ -430,6 +443,7 @@ void ABDWildMan::Tick(float DeltaSeconds)
             bChasing = false;
             SetActorRotation((Lure-GetActorLocation()).GetSafeNormal2D().Rotation());
             EatingStarted = Now;
+            BDAudio::Loop(this,EBDSound::KeeperChew,true);
             MealLifeSpan = GetLifeSpan();
             if (MealLifeSpan>0.f) SetLifeSpan(0.f);
             Mode->OnBananaPickedUp(this);
@@ -536,7 +550,7 @@ bool ABDJungleGameMode::TryOpenGate(ABDWildMan* Wild, ABDBomb* Banana)
     const FVector Local = Passage->GetActorTransform().InverseTransformPosition(Wild->GetActorLocation());
     if (Local.Y>=-Passage->Size.Y*.5f) return false;
     if (auto* Door = Cast<ABDJungleDoor>(Passage)) Door->BeginOpening();
-    else { Passage->Open(); bPassageCleared=true; }
+    else { Passage->Open(); bPassageCleared=true; BDAudio::Play(this,EBDSound::KeyUnlock,Passage); }
     StatusMessage = TEXT("The keeper unlocks the golden lock and pushes the door open.");
     return Passage->bOpen;
 }

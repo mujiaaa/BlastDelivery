@@ -83,7 +83,7 @@ public:
 
         if (Stage == 0)
         {
-            Session->StartLevel(3);
+            Session->StartLevel(UBDAlphaSession::AirportLevelIndex);
             Stage = 1;
             return false;
         }
@@ -127,7 +127,7 @@ public:
             if (auto* MirrorMode = Cast<ABDAlphaMirrorGameMode>(Mode))
             {
                 Test->TestTrue(TEXT("Mirror uses its ordinary courier, not an Airport pawn"), Player->GetClass() == ABDCharacter::StaticClass());
-                if (!Test->TestTrue(TEXT("Four-corner mirror layout remains available after Airport"), MirrorMode->GetMirrors().Num() == 4)) return true;
+                if (!Test->TestTrue(TEXT("First mirror puzzle remains available after Airport"), MirrorMode->GetMirrors().Num() == 1)) return true;
                 Mirror = MirrorMode->GetMirrors()[0];
                 InitialMirrorYaw = Mirror->GetCurrentYaw();
                 Test->TestTrue(TEXT("A blast event still starts the mirror's quarter turn"),
@@ -284,7 +284,7 @@ bool FBDAirportJungleIsolation::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Maps/Tutorial")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<BDAirportIsolationTests::FRoundTrip>(this, 4));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<BDAirportIsolationTests::FRoundTrip>(this, UBDAlphaSession::JungleLevelIndex));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

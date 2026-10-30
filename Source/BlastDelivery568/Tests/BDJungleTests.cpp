@@ -4,6 +4,7 @@
 #include "Editor.h"
 #include "../BDJungle.h"
 #include "../BDJungleProps.h"
+#include "../BDCharacterMovement.h"
 #include "../BDTutorialGameMode.h"
 #include "../BDAlphaSession.h"
 #include "../BDBomb.h"
@@ -223,7 +224,7 @@ bool FBDCompactJungleTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     auto F=MakeShared<FFixture>();F->Test=this;
     auto Step=[&](const TCHAR* N,FAction B,FCondition U){FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FStep>(F,N,MoveTemp(B),MoveTemp(U)));};
-    Step(TEXT("Level selection loads Jungle"),[](FFixture& X){X.World->GetGameInstance<UBDAlphaSession>()->StartLevel(4);},[](FFixture& X)
+    Step(TEXT("Level selection loads Jungle"),[](FFixture& X){X.World->GetGameInstance<UBDAlphaSession>()->StartLevel(UBDAlphaSession::JungleLevelIndex);},[](FFixture& X)
     {return X.After(1) && X.Jungle() && X.World->GetGameInstance<UBDAlphaSession>()->GetScreen()==EBDAlphaScreen::Playing;});
     Step(TEXT("Sketch layout and distribution"),[](FFixture& X){X.World->GetGameViewport()->GetGameViewport()->SetFixedViewportSize(1280,800);},[](FFixture& X)
     {
@@ -231,7 +232,10 @@ bool FBDCompactJungleTest::RunTest(const FString& Parameters)
         int32 Top=0,Bottom=0;for(TActorIterator<ABDBananaTree> It(X.World);It;++It)X.Test->TestEqual(TEXT("Only lower trees have fruit"),It->bHasBananas,It->GetActorLocation().Y>0);
         for(TActorIterator<ABDBananaPeel> It(X.World);It;++It)It->GetActorLocation().Y<0?++Top:++Bottom;
         X.Test->TestTrue(TEXT("More peels above"),Top>Bottom && Bottom>0);X.Test->TestTrue(TEXT("Banana package"),X.Mode->Crate->IsA<ABDBananaPackage>());
-        X.Test->TestFalse(TEXT("Door initially locked"),X.Jungle()->Passage->bOpen);X.Shot(TEXT("05-jungle-layout.png"));return true;
+        X.Test->TestFalse(TEXT("Door initially locked"),X.Jungle()->Passage->bOpen);
+        X.Test->TestTrue(TEXT("Jungle retains the current custom character movement"),X.Player->GetCharacterMovement()->IsA<UBDCharacterMovement>());
+        X.Test->TestEqual(TEXT("Current ready-bomb setting remains active"),X.Player->HasReadyBombPreview(),X.Mode->GetPhysicsSettings().bAlwaysHoldBomb);
+        X.Shot(TEXT("05-jungle-layout.png"));return true;
     });
     Step(TEXT("Unlured keeper walks around upper room"),[](FFixture& X)
     {X.Saved=X.PatrolMin=X.PatrolMax=X.Keeper->GetActorLocation();X.PatrolDistance=0;},[](FFixture& X)
@@ -247,9 +251,20 @@ bool FBDCompactJungleTest::RunTest(const FString& Parameters)
     });
     Step(TEXT("Bomb harvests tree"),{},[](FFixture& X)
     {
-        if(!X.After(.3f))return false;X.Player->FacePoint(X.Tree->GetActorLocation());X.Player->DrawBomb();
+        if(!X.After(.3f))return false;X.Player->FacePoint(X.Tree->GetActorLocation());
+        // The migrated level must use the current bomb selection and physics profile.
+        X.Mode->SetSelectedBombType(X.Player,EBDBombType::Remote);X.Player->DrawBomb();
         if(!X.Test->TestNotNull(TEXT("Bomb drawn"),X.Mode->ActiveBomb.Get())){X.Failed=true;return true;}
-        X.Test->TestFalse(TEXT("Regular explosive by tree"),X.Mode->ActiveBomb->IsBanana());X.Player->DropBomb();X.Mode->ActiveBomb->Explode();X.Place(FVector(-720,390,93));return true;
+        X.Test->TestFalse(TEXT("Regular explosive by tree"),X.Mode->ActiveBomb->IsBanana());
+        X.Test->TestEqual(TEXT("Jungle preserves the selected remote bomb"),X.Mode->ActiveBomb->GetBombType(),EBDBombType::Remote);
+        X.Test->TestEqual(TEXT("Jungle preserves the current blast impulse"),X.Mode->ActiveBomb->GetProfile().BlastImpulse,X.Mode->GetPhysicsSettings().BlastImpulse);
+        X.Test->TestEqual(TEXT("Jungle preserves the current throw speed"),X.Mode->ActiveBomb->GetProfile().ThrowSpeed,X.Mode->GetPhysicsSettings().ThrowSpeed);
+        TWeakObjectPtr<ABDBomb> HarvestBomb=X.Mode->ActiveBomb.Get();
+        X.Player->ThrowBomb();
+        if(!X.Test->TestTrue(TEXT("Thrown remote remains deployed"),HarvestBomb.IsValid() && HarvestBomb->IsDeployedRemote())){X.Failed=true;return true;}
+        X.Mode->DetonateRemoteBombs(X.Player);
+        X.Test->TestTrue(TEXT("Remote detonation consumes the deployed bomb"),!HarvestBomb.IsValid() || HarvestBomb->IsActorBeingDestroyed());
+        X.Mode->SetSelectedBombType(X.Player,EBDBombType::Timed);X.Place(FVector(-720,390,93));return true;
     });
     Step(TEXT("Fruit falls and leaves bomb slot free"),{},[](FFixture& X)
     {

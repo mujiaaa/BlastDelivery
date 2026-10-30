@@ -5,7 +5,6 @@
 #include "BDTutorialGameMode.generated.h"
 
 class AStaticMeshActor;
-class USoundWaveProcedural;
 
 UENUM(BlueprintType)
 enum class EBDTutorialScene : uint8 { Throw, MoveBox, PutDown, CrossGap, Deliver, ChargeCorridor };
@@ -72,7 +71,6 @@ private:
     void UpdateCorridorView();
     UPROPERTY() FBDTutorialStage Current;
     UPROPERTY() FBDTutorialStage Incoming;
-    UPROPERTY() TObjectPtr<USoundWaveProcedural> SuccessChime;
     TWeakObjectPtr<ABDBomb> PlacedBomb;
     TWeakObjectPtr<ABDBomb> SuccessBomb;
     FVector BoxStart = FVector::ZeroVector;

@@ -1,19 +1,19 @@
 #include "BDTutorialGameMode.h"
+#include "BDAudio.h"
 #include "BDTutorialHUD.h"
 #include "BDBomb.h"
 #include "BDCharacter.h"
 #include "BDCrate.h"
 #include "BDPlayerController.h"
+#include "BDAlphaViewportClient.h"
 #include "BDPuzzleActors.h"
 #include "BDVisuals.h"
 #include "BDAlphaSession.h"
 #include "Components/BoxComponent.h"
-#include "Components/AudioComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
 
 ABDTutorialGameMode::ABDTutorialGameMode()
@@ -188,8 +188,13 @@ void ABDTutorialGameMode::ActivateStage()
     }
     Current.Player->SetActorTickEnabled(true);
     Current.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
-    SetView(Current.Origin);
-    if (GetScene() == EBDTutorialScene::ChargeCorridor) UpdateCorridorView();
+    if (GetScene() == EBDTutorialScene::ChargeCorridor)
+    {
+        if (auto* PC = Cast<ABDPlayerController>(UGameplayStatics::GetPlayerController(this,0)))
+            PC->SetPlaygroundView(Current.Origin+FVector(0,0,40),1800.f,1100.f);
+        UpdateCorridorView();
+    }
+    else SetView(Current.Origin);
 }
 
 FVector ABDTutorialGameMode::GetCorridorDoodlePosition(int32 Index) const
@@ -202,11 +207,14 @@ void ABDTutorialGameMode::UpdateCorridorView()
 {
     auto* PC = Cast<ABDPlayerController>(UGameplayStatics::GetPlayerController(this,0));
     if (!PC || !Current.Player) return;
-    PC->SetPlaygroundView(Current.Origin+FVector(0,0,40),1800.f,1100.f);
-    const float X = FMath::Clamp(Current.Player->GetActorLocation().X-Current.Origin.X,0.f,CorridorEnd-PC->GetViewWidth()*.46f);
-    PC->SetPlaygroundView(Current.Origin+FVector(X,0,40),1800.f,1100.f);
+    // Follow the room camera without resetting the player's selected camera,
+    // charge zoom, explosion shake or occlusion presentation on every tick.
+    const float X = FMath::Clamp(Current.Player->GetActorLocation().X-Current.Origin.X,0.f,
+        FMath::Max(0.f,CorridorEnd-PC->GetBaseViewWidth()*.46f));
+    PC->FollowTutorialView(Current.Origin+FVector(X,0,40));
     if (PhaseTime<.15f) return; // Wait for the first camera cache to use this view.
-    int32 W,H; PC->GetViewportSize(W,H);
+    int32 W=0,H=0; PC->GetViewportSize(W,H);
+    const float PlayfieldWidth = W*UBDAlphaViewportClient::PlayfieldFraction(GetWorld(),W,H);
     auto Visible = [&](AActor* Actor, bool bFully)
     {
         if (!Actor || W<=0 || H<=0) return false;
@@ -219,7 +227,7 @@ void ABDTutorialGameMode::UpdateCorridorView()
             MinX=FMath::Min(MinX,float(P.X)); MaxX=FMath::Max(MaxX,float(P.X));
             MinY=FMath::Min(MinY,float(P.Y)); MaxY=FMath::Max(MaxY,float(P.Y));
         }
-        return bFully ? MinX>=8 && MaxX<=W-8 && MinY>=8 && MaxY<=H-8 : MaxX>8 && MinX<W-8 && MaxY>8 && MinY<H-8;
+        return bFully ? MinX>=8 && MaxX<=PlayfieldWidth-8 && MinY>=8 && MaxY<=H-8 : MaxX>8 && MinX<PlayfieldWidth-8 && MaxY>8 && MinY<H-8;
     };
     bChargeDoodleVisible |= Visible(Current.Box,true);
     bGoalDoodleVisible |= Visible(Current.DeliveryGoal,false);
@@ -243,11 +251,12 @@ void ABDTutorialGameMode::Tick(float DeltaSeconds)
         DestroyStage(Current);
         BuildStage(Current,GetScene(),Origin);
         ActivateStage();
+        BDAudio::Play(this,EBDSound::Respawn,this);
         return;
     }
     PhaseTime += DeltaSeconds;
-    if (GetScene() == EBDTutorialScene::ChargeCorridor) UpdateCorridorView();
     if (Phase == EBDTutorialPhase::Finished) return;
+    if (GetScene() == EBDTutorialScene::ChargeCorridor) UpdateCorridorView();
     ElapsedSeconds += DeltaSeconds;
     if (Phase == EBDTutorialPhase::Sliding)
     {
@@ -278,6 +287,7 @@ void ABDTutorialGameMode::Tick(float DeltaSeconds)
             {
                 Phase = EBDTutorialPhase::Finished;
                 bCompleted = true;
+                if (auto* Audio=UBDAudioSubsystem::Get(this)) Audio->StopAllLoops();
                 ClearTransientActors();
                 FreezeStage(Current);
             }
@@ -426,38 +436,5 @@ void ABDTutorialGameMode::RestartTutorial()
 
 void ABDTutorialGameMode::PlaySuccessChime()
 {
-    // A short ascending major chord; generated PCM works in cooked builds as well.
-    constexpr int32 SampleRate = 24000;
-    constexpr float Duration = .26f;
-    TArray<int16> Samples;
-    Samples.SetNumZeroed(FMath::CeilToInt(SampleRate*Duration));
-    for (int32 I=0; I<Samples.Num(); ++I)
-    {
-        const float T = float(I)/SampleRate;
-        float Value = 0.f;
-        for (int32 Note=0; Note<3; ++Note)
-        {
-            const float Age = T-Note*.045f;
-            if (Age < 0.f) continue;
-            const float Frequencies[] = { 659.25f, 830.61f, 987.77f };
-            Value += FMath::Sin(2.f*PI*Frequencies[Note]*Age)*FMath::Min(Age/.008f,1.f)*FMath::Exp(-Age*19.f);
-        }
-        const float EndFade = FMath::Clamp((Duration-T)/.03f,0.f,1.f);
-        Samples[I] = int16(FMath::Clamp(Value*.19f*EndFade,-1.f,1.f)*32767.f);
-    }
-    SuccessChime = NewObject<USoundWaveProcedural>(this);
-    SuccessChime->SetSampleRate(SampleRate);
-    SuccessChime->NumChannels = 1;
-    SuccessChime->Duration = Duration;
-    SuccessChime->SoundGroup = SOUNDGROUP_UI;
-    SuccessChime->bLooping = false;
-    SuccessChime->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
-    const TWeakObjectPtr<UAudioComponent> Audio = UGameplayStatics::SpawnSound2D(this,SuccessChime,.7f);
-    // Procedural waves can wait forever for more PCM after an underflow. End this
-    // finite cue explicitly so every completed scene releases its audio voice.
-    FTimerHandle StopHandle;
-    GetWorldTimerManager().SetTimer(StopHandle,FTimerDelegate::CreateLambda([Audio]()
-    {
-        if (Audio.IsValid()) Audio->Stop();
-    }),Duration+.04f,false);
+    BDAudio::Play(this,EBDSound::GoalComplete,this);
 }

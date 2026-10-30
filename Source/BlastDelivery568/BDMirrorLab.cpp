@@ -481,6 +481,9 @@ bool ABDRotatingLaserEmitter::ReceiveExplosion(const FVector& Origin,float Radiu
 }
 
 ABDAlphaMirrorGameMode::ABDAlphaMirrorGameMode() { bAlphaPlayground=true; DefaultPawnClass=nullptr; }
+ABDAlphaMirrorIntroGameMode::ABDAlphaMirrorIntroGameMode() { StageLayout=1; }
+ABDAlphaMirrorRelayGameMode::ABDAlphaMirrorRelayGameMode() { StageLayout=2; }
+ABDAlphaMirrorComboGameMode::ABDAlphaMirrorComboGameMode() { StageLayout=3; }
 void ABDAlphaMirrorGameMode::BeginPlay()
 {
     Super::BeginPlay();
@@ -502,7 +505,8 @@ bool ABDAlphaMirrorGameMode::TryPossessPlayer()
     auto* PC=Cast<ABDPlayerController>(UGameplayStatics::GetPlayerController(this,0));
     if (!PC || !MirrorPlayer) return false;
     if (PC->GetPawn()!=MirrorPlayer) PC->Possess(MirrorPlayer);
-    PC->ResetBombInput(); PC->SetPlaygroundView(FVector(0,0,0),2800,2800);
+    const float ViewSpan=RoomHalfExtent*2.f+400.f;
+    PC->ResetBombInput(); PC->SetPlaygroundView(FVector(0,0,0),ViewSpan,ViewSpan);
     MirrorPlayer->FacePoint(MirrorPlayer->GetActorLocation()+FVector(100,0,0)); bRoomReady=true; return true;
 }
 void ABDAlphaMirrorGameMode::OnBombExploded(ABDBomb* Bomb)
@@ -544,7 +548,7 @@ bool ABDAlphaMirrorGameMode::TrySwapEdgeEmitterAtRay(const FVector& Origin,const
     if (!bEnableClickRotation || !GameplayActive(GetWorld()) || Origin.ContainsNaN() || Direction.ContainsNaN()) return false;
     const FVector Axis=Direction.GetSafeNormal(); if (Axis.IsNearlyZero()) return false;
     int32 Selected=INDEX_NONE; double Nearest=TNumericLimits<double>::Max();
-    for (int32 I=0;I<FMath::Min(4,Lasers.Num());++I)
+    for (int32 I=0;I<FMath::Min(EdgeMounts.Num(),Lasers.Num());++I)
     {
         double Distance;
         if (IsValid(Lasers[I]) && Lasers[I]->IntersectsEmitterRay(Origin,Axis,Distance) && Distance<Nearest)
@@ -556,7 +560,11 @@ bool ABDAlphaMirrorGameMode::TrySwapEdgeEmitterAtRay(const FVector& Origin,const
     FHitResult Obstruction;
     if (GetWorld()->LineTraceSingleByChannel(Obstruction,Origin,Origin+Axis*Nearest,ECC_Visibility,ClickQuery)) return false;
     const FVector Old=Laser->GetActorLocation(),Facing=Laser->GetBeamDirection();
-    const float Sign=Selected%2==0 ? 1.f : -1.f;
+    // Reflection in the nearest corner's diagonal swaps the adjacent walls.
+    // Derive it from the live coordinates, so every room size/source count works
+    // and clicking twice always returns to the original location. A centre-line
+    // tie consistently chooses the negative corner on that axis.
+    const float Sign=(Old.X>0 ? 1.f : -1.f)*(Old.Y>0 ? 1.f : -1.f);
     const FVector Destination(Sign*Old.Y,Sign*Old.X,Old.Z),NewFacing(Sign*Facing.Y,Sign*Facing.X,0);
     const FQuat Turn(FVector::UpVector,FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(Facing.Rotation().Yaw,NewFacing.Rotation().Yaw)));
     FCollisionObjectQueryParams Objects; Objects.AddObjectTypesToQuery(ECC_Pawn); Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
@@ -579,6 +587,8 @@ bool ABDAlphaMirrorGameMode::TrySwapEdgeEmitterAtRay(const FVector& Origin,const
 }
 void ABDAlphaMirrorGameMode::BuildRoom()
 {
+    if (StageLayout!=0) { BuildLessonRoom(); return; }
+    RoomHalfExtent=1200.f;
     UWorld* World=GetWorld();
     Box(World,TEXT("Mirror grid floor"),FVector(0,-1,0),FVector(24,2,24),TEXT("Floor"),true);
     for (int32 R=0;R<8;++R) for (int32 C=0;C<8;++C)
@@ -635,4 +645,104 @@ void ABDAlphaMirrorGameMode::BuildRoom()
     TInlineComponentArray<UStaticMeshComponent*> CrateMeshes(Crate);
     for (auto* Mesh:CrateMeshes) BDAlphaLook::Material(Mesh,Mesh==Crate->Mesh ? TEXT("Crate") : TEXT("CrateBand"));
     MirrorPlayer=World->SpawnActor<ABDCharacter>(Unity(FVector(-10.8,.95,-10.1)),FRotator::ZeroRotator,SpawnParams()); Identify(MirrorPlayer,TEXT("Mirror courier"));
+}
+
+void ABDAlphaMirrorGameMode::BuildLessonRoom()
+{
+    UWorld* World=GetWorld();
+    const float Half=StageLayout==1 ? 8.f : 9.f;
+    RoomHalfExtent=Half*100.f;
+    Box(World,TEXT("Mirror lesson floor"),FVector(0,-1,0),FVector(Half*2,2,Half*2),TEXT("Floor"),true);
+    const int32 Cells=FMath::RoundToInt(Half);
+    for (int32 R=0;R<Cells;++R) for (int32 C=0;C<Cells;++C)
+    {
+        auto* Tile=Box(World,TEXT("Mirror lesson grid"),FVector(-Half+1+C*2,.006,-Half+1+R*2),FVector(1.965,.012,1.965),TEXT("FloorLight"));
+        if ((R+C)%2) BDVisuals::Tint(Tile->GetStaticMeshComponent(),FLinearColor::LerpUsingHSV(BDAlphaLook::Color(TEXT("FloorLight")),FLinearColor::White,.055f));
+    }
+    Box(World,TEXT("Mirror lesson backdrop"),FVector(0,-3.3,0),FVector(80,.04,80),TEXT("Backdrop"));
+    Wall(World,TEXT("Mirror north boundary"),FVector(0,1.6,Half+.3f),FVector(Half*2+.6f,3.2,.6),true);
+    Wall(World,TEXT("Mirror south boundary"),FVector(0,1,-Half-.3f),FVector(Half*2+.6f,2,.6),true);
+    Wall(World,TEXT("Mirror west boundary"),FVector(-Half-.3f,1.6,0),FVector(.6,3.2,Half*2),false);
+    Wall(World,TEXT("Mirror east boundary"),FVector(Half+.3f,1.6,0),FVector(.6,3.2,Half*2),false);
+
+    auto AddMirror=[&](FVector Position,float Yaw)
+    {
+        auto* Mirror=World->SpawnActor<ABDRotatingLaserMirror>(Unity(Position),FRotator::ZeroRotator,SpawnParams());
+        Identify(Mirror,FString::Printf(TEXT("Mirror %c"),TCHAR('A'+Mirrors.Num())));
+        Mirror->Initialize(Yaw); Mirrors.Add(Mirror);
+    };
+    auto AddLaser=[&](FVector Position,FVector Direction)
+    {
+        const FVector Outward(-Direction.X,0,Direction.Y);
+        FVector MountPosition=Position+Outward*1.1f; MountPosition.Y=.7f;
+        const FVector MountSize=FMath::Abs(Direction.X)>.5f ? FVector(1.4,1.4,.65) : FVector(.65,1.4,1.4);
+        auto* Mount=Box(World,TEXT("Laser wall mount"),MountPosition,MountSize,TEXT("Stone"),true);
+        BDVisuals::Tint(Mount->GetStaticMeshComponent(),UnityColor(FLinearColor(.22f,.30f,.34f)));
+        auto* Laser=World->SpawnActor<ABDMirrorLaser>(Unity(Position),FRotator::ZeroRotator,SpawnParams());
+        Identify(Laser,FString::Printf(TEXT("Mirror laser %d"),Lasers.Num()+1));
+        Laser->Configure(Direction); Lasers.Add(Laser);
+        Mount->AttachToActor(Laser,FAttachmentTransformRules::KeepWorldTransform); EdgeMounts.Add(Mount);
+    };
+    FVector GoalPosition,CratePosition,PlayerPosition;
+    if (StageLayout==1)
+    {
+        // First Turn: west -> A -> south blocks the starting quarter.
+        // One blast at Unity(-2, .57, -2) turns A north. The lower/right
+        // delivery route (-4.5,-4) -> (5.2,-4) -> (5,5) is then clear.
+        AddMirror(FVector(0,0,0),45.f);
+        AddLaser(FVector(-6.5,.75,0),FVector(1,0,0));
+        GoalPosition=FVector(5,1.8,5);
+        CratePosition=FVector(-4.5,.62,-4);
+        PlayerPosition=FVector(-6.2,.95,-6);
+    }
+    else if (StageLayout==2)
+    {
+        // Relay: north -> A -> east first encloses the goal. A's first turn
+        // sends the beam left to B, whose southbound output still separates
+        // the cargo from the goal. Turning B north leaves a safe top U.
+        // Uncharged staging points (Unity X/Z): A=(3,-2), B=(-3,-2).
+        // Mirrors are 7 m apart; the 7 m right-hand cargo lane stays 5 m
+        // from A so ordinary delivery blasts do not accidentally turn it.
+        AddMirror(FVector(2,0,1),45.f);
+        AddMirror(FVector(-5,0,1),135.f);
+        AddLaser(FVector(2,.75,7.5),FVector(0,1,0));
+        GoalPosition=FVector(6,1.8,5.5);
+        CratePosition=FVector(-6.5,.62,-4);
+        PlayerPosition=FVector(-6.8,.95,-7);
+    }
+    else
+    {
+        // Reference layout: the left source turns north at the upper-left
+        // mirror; the right source turns south at the lower-right mirror.
+        // Both mirrors remain blast-operated and individually debug-clickable.
+        AddMirror(FVector(-1,0,2),135.f);
+        AddMirror(FVector(2,0,-1),135.f);
+        AddLaser(FVector(-7.5,.75,2),FVector(1,0,0));
+        AddLaser(FVector(7.5,.75,-1),FVector(-1,0,0));
+        GoalPosition=FVector(6,1.8,5.5);
+        CratePosition=FVector(-5.2,.62,-5.2);
+        PlayerPosition=FVector(-7,.95,-7.4);
+    }
+
+    // Generous, unchanged delivery rules: room geometry carries the lesson,
+    // while the goal does not demand a precise final stop or new scoring rule.
+    constexpr float GoalHalf=2.3f;
+    Goal=World->SpawnActor<ABDGoal>(Unity(GoalPosition),FRotator::ZeroRotator,SpawnParams());
+    Identify(Goal,TEXT("Mirror delivery goal")); Goal->Extent=FVector(GoalHalf*100,GoalHalf*100,180);
+    Goal->OnConstruction(Goal->GetActorTransform()); BDAlphaLook::Material(Goal->Mesh,TEXT("Goal"));
+    Goal->Mesh->SetRelativeScale3D(FVector(GoalHalf*2,GoalHalf*2,.05)); Goal->Mesh->SetRelativeLocation(FVector(0,0,-177.5));
+    for (float Side:{-1.f,1.f})
+    {
+        Box(World,TEXT("Mirror goal outline"),FVector(GoalPosition.X+Side*(GoalHalf-.015f),.06,GoalPosition.Z),FVector(.1275,.025,GoalHalf*2-.03f),TEXT("GoalOutline"));
+        Box(World,TEXT("Mirror goal outline"),FVector(GoalPosition.X,.06,GoalPosition.Z+Side*(GoalHalf-.015f)),FVector(GoalHalf*2-.03f,.025,.1275),TEXT("GoalOutline"));
+    }
+    for (int32 I=0;I<48;++I)
+    {
+        const float A=I*2*PI/48,B=(I+1)*2*PI/48;
+        Line(Goal,Goal->GetRootComponent(),TEXT("DeliveryRing"),FVector(FMath::Cos(A)*108,FMath::Sin(A)*108,-173),FVector(FMath::Cos(B)*108,FMath::Sin(B)*108,-173),10.5,FLinearColor(.62,1,.8));
+    }
+    Crate=World->SpawnActor<ABDCrate>(Unity(CratePosition),FRotator::ZeroRotator,SpawnParams()); Identify(Crate,TEXT("Mirror cargo"));
+    TInlineComponentArray<UStaticMeshComponent*> CrateMeshes(Crate);
+    for (auto* Mesh:CrateMeshes) BDAlphaLook::Material(Mesh,Mesh==Crate->Mesh ? TEXT("Crate") : TEXT("CrateBand"));
+    MirrorPlayer=World->SpawnActor<ABDCharacter>(Unity(PlayerPosition),FRotator::ZeroRotator,SpawnParams()); Identify(MirrorPlayer,TEXT("Mirror courier"));
 }

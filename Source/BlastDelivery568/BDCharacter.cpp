@@ -1,9 +1,13 @@
 #include "BDCharacter.h"
+#include "BDAudio.h"
 #include "BDBomb.h"
+#include "BDCrate.h"
+#include "AIController.h"
 #include "BDCharacterMovement.h"
 #include "BDAlphaLook.h"
 #include "BDAlphaSession.h"
 #include "BDGameMode.h"
+#include "BDJungle.h"
 #include "BDVisuals.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
@@ -46,6 +50,28 @@ ABDCharacter::ABDCharacter(const FObjectInitializer& ObjectInitializer)
     RightHand=AddPart(TEXT("RightArm"),FVector(12,43,2),FVector(.30));
     LeftFoot=AddPart(TEXT("LeftFoot"),FVector(0,-24,-76),FVector(.45,.30,.22));
     RightFoot=AddPart(TEXT("RightFoot"),FVector(0,24,-76),FVector(.45,.30,.22));
+    for (int32 Index=0; Index<3; ++Index)
+    {
+        auto* Drop=CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("EffortSweat%d"),Index));
+        Drop->SetupAttachment(VisualRoot);
+        BDVisuals::Shape(Drop,TEXT("Sphere"));
+        Drop->SetRelativeScale3D(FVector(.08f,.08f,.15f));
+        Drop->SetCastShadow(false);
+        Drop->SetVisibility(false);
+        SweatDrops.Add(Drop);
+    }
+    // A ready bomb is only a costume until LMB starts a real bomb. It owns no
+    // collision, fuse, resource slot, or independent actor lifetime.
+    ReadyBombShell=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ReadyBombShell"));
+    ReadyBombWick=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ReadyBombWick"));
+    ReadyBombTip=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ReadyBombTip"));
+    for (UStaticMeshComponent* Part:{ReadyBombShell.Get(),ReadyBombWick.Get(),ReadyBombTip.Get()})
+    {
+        Part->SetupAttachment(GetCapsuleComponent());
+        BDVisuals::Shape(Part,Part==ReadyBombWick ? TEXT("Cylinder") : TEXT("Sphere"));
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetVisibility(false);
+    }
 }
 UStaticMeshComponent* ABDCharacter::AddPart(const FName Name, const FVector& Location, const FVector& Scale,
     bool bEye, bool bLight, USceneComponent* Parent, const TCHAR* Shape)
@@ -102,6 +128,7 @@ void ABDCharacter::BeginPlay()
     for (UStaticMeshComponent* Part:VisualMeshes)
     {
         if (!IsValid(Part) || !VisualRoot || !Part->IsAttachedTo(VisualRoot)) continue;
+        if (Part->GetName().StartsWith(TEXT("EffortSweat"))) continue;
         if (Part->GetFName()==TEXT("LeftEye") || Part->GetFName()==TEXT("RightEye")) Eyes.Add(Part);
         else if (Part->GetFName()==TEXT("SoftFace")) LightParts.Add(Part);
         else BodyParts.Add(Part);
@@ -111,6 +138,10 @@ void ABDCharacter::BeginPlay()
     // The old tutorial palette has no Light asset; the new face uses its own
     // Alpha material in either room, without replacing any tutorial material.
     for (auto& Part : LightParts) BDAlphaLook::Material(Part,TEXT("Light"));
+    for (auto& Drop : SweatDrops) BDVisuals::Tint(Drop,FLinearColor(.22f,.75f,1.f),true);
+    ReadyBombMaterial=BDVisuals::Tint(ReadyBombShell,FLinearColor(.10f,.14f,.20f));
+    BDVisuals::Tint(ReadyBombWick,FLinearColor(.65f,.48f,.25f));
+    BDVisuals::Tint(ReadyBombTip,FLinearColor(.65f,.48f,.25f));
     ResetPresentation();
 }
 bool ABDCharacter::ApplySettings(const FBDPhysicsSettings& Settings)
@@ -127,8 +158,12 @@ bool ABDCharacter::ApplySettings(const FBDPhysicsSettings& Settings)
     }
     SetActorScale3D(FVector(Size));
     SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+    const float PreviousEnergyFraction=GetEnergyFraction();
+    const bool bCapacityChanged=!FMath::IsNearlyEqual(GetEnergyCapacity(),FMath::Max(1.f,Settings.EnergyCapacity));
     Profile = Settings;
     Profile.PlayerSize = Size;
+    if (!bEnergyInitialized) ResetEnergy();
+    else if (bCapacityChanged) Energy=PreviousEnergyFraction*GetEnergyCapacity();
     WalkSpeed = Profile.MoveSpeed * 100.f;
     CastChecked<UBDCharacterMovement>(GetCharacterMovement())->Configure(Profile);
     return true;
@@ -136,10 +171,18 @@ bool ABDCharacter::ApplySettings(const FBDPhysicsSettings& Settings)
 void ABDCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateReadyBombPreview();
     if (IsRecovering()) return;
     if (GetActorLocation().Z < Profile.FallKillHeight*100.f) { Respawn(); return; }
     const auto* Mode = GetWorld()->GetAuthGameMode<ABDGameMode>();
-    if (!Mode || !Mode->IsGameplayInputAllowed() || UGameplayStatics::IsGamePaused(this)) return;
+    if (!Mode || !Mode->IsGameplayInputAllowed() || UGameplayStatics::IsGamePaused(this))
+    {
+        bAttemptingCratePush=false;
+        PushEffort=0.f;
+        for (auto& Drop:SweatDrops) Drop->SetVisibility(false);
+        return;
+    }
+    UpdateEnergyAndCratePush(DeltaSeconds);
     UpdatePresentation(DeltaSeconds);
     const bool bRecoiling = CastChecked<UBDCharacterMovement>(GetCharacterMovement())->IsBlastLocked();
     const FVector Velocity = bRecoiling ? GetVelocity() : FVector(MoveIntent.X,MoveIntent.Y,0.f)*WalkSpeed;
@@ -160,9 +203,198 @@ void ABDCharacter::Tick(float DeltaSeconds)
         }
     }
 }
+bool ABDCharacter::IsMenuToy() const
+{
+    const auto* Session=GetGameInstance<UBDAlphaSession>();
+    return Session && Session->GetScreen()==EBDAlphaScreen::MainMenu;
+}
+bool ABDCharacter::IsEnergyGameplayActive() const
+{
+    if (const auto* Session=GetGameInstance<UBDAlphaSession>())
+        if (Session->GetScreen()!=EBDAlphaScreen::Playing && Session->GetScreen()!=EBDAlphaScreen::MainMenu) return false;
+    const auto* Mode=GetWorld() ? GetWorld()->GetAuthGameMode<ABDGameMode>() : nullptr;
+    return Mode && !IsRecovering() && !GetController<AAIController>()
+        && Mode->IsGameplayInputAllowed() && !UGameplayStatics::IsGamePaused(this);
+}
+void ABDCharacter::ResetEnergy()
+{
+    Energy=GetEnergyCapacity();
+    SecondsSinceEnergyUse=0.f;
+    PushEffort=0.f;
+    bAttemptingCratePush=false;
+    bEnergyInitialized=true;
+}
+float ABDCharacter::ConsumeEnergyTime(float Seconds,float CostPerSecond)
+{
+    if (!FMath::IsFinite(Seconds) || Seconds<=0.f) return 0.f;
+    if (IsMenuToy()) return Seconds;
+    if (CostPerSecond<=KINDA_SMALL_NUMBER) return Seconds;
+    SecondsSinceEnergyUse=0.f;
+    const float AffordableSeconds=FMath::Min(Seconds,Energy/CostPerSecond);
+    Energy=FMath::Max(0.f,Energy-AffordableSeconds*CostPerSecond);
+    return AffordableSeconds;
+}
+float ABDCharacter::ConsumeBombChargeTime(float Seconds)
+{
+    if (!IsEnergyGameplayActive() || !FMath::IsFinite(Seconds) || Seconds<=0.f) return 0.f;
+    return Profile.bBombChargeEnergy ? ConsumeEnergyTime(Seconds,Profile.BombChargeEnergyPerSecond) : Seconds;
+}
+bool ABDCharacter::IsEnergyActionActive() const
+{
+    if (!IsEnergyGameplayActive() || IsMenuToy()) return false;
+    const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    const ABDBomb* Held=Mode ? Mode->GetBombForPlayer(this) : nullptr;
+    return (bAttemptingCratePush && Profile.CratePushEnergyPerSecond>KINDA_SMALL_NUMBER)
+        || (Profile.bBombChargeEnergy && Profile.BombChargeEnergyPerSecond>KINDA_SMALL_NUMBER
+            && IsValid(Held) && Held->GetHolder()==this && !Held->IsBanana());
+}
+float ABDCharacter::GetManualBombSizeFraction() const
+{
+    const auto* Mode=GetWorld() ? GetWorld()->GetAuthGameMode<ABDGameMode>() : nullptr;
+    const ABDBomb* Held=Mode ? Mode->GetBombForPlayer(this) : nullptr;
+    if (IsValid(Held) && Held->GetHolder()==this) return Held->UsesManualSize() ? Held->GetPowerFraction() : 0.f;
+    return Profile.bManualBombSize ? ReadyBombSizeFraction : 0.f;
+}
+void ABDCharacter::ResetReadyBombSize()
+{
+    ReadyBombSizeFraction=0.f;
+    UpdateReadyBombPreview();
+}
+bool ABDCharacter::CanShowReadyBomb() const
+{
+    if (!Profile.bAlwaysHoldBomb || IsRecovering() || !IsEnergyGameplayActive()) return false;
+    const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    if (const ABDBomb* Bomb=Mode->GetBombForPlayer(this)) if (Bomb->GetHolder()==this) return false;
+    // The donor Jungle selects banana bait by location. Never advertise a
+    // grenade in its banana zone or put a ready bomb in an NPC's hands.
+    const auto* Jungle=Cast<ABDJungleGameMode>(Mode);
+    return !Jungle || !Jungle->ZoneAt(GetActorLocation());
+}
+void ABDCharacter::AdjustManualBombSize(float Steps)
+{
+    if (!FMath::IsFinite(Steps) || FMath::IsNearlyZero(Steps) || !IsEnergyGameplayActive()) return;
+    auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    ABDBomb* Held=Mode->GetBombForPlayer(this);
+    const float Delta=Steps*FMath::Clamp(Profile.ManualBombSizeStep,.01f,1.f);
+    if (IsValid(Held) && Held->GetHolder()==this)
+    {
+        if (Held->UsesManualSize()) Held->SetManualSizeFraction(Held->GetPowerFraction()+Delta);
+        return;
+    }
+    // With the empty-hands experiment there is no invisible size preset.
+    if (!Profile.bManualBombSize || !CanShowReadyBomb()) return;
+    const float Desired=FMath::Clamp(ReadyBombSizeFraction+Delta,0.f,1.f);
+    if (Desired>ReadyBombSizeFraction)
+    {
+        const float Scale=FMath::Lerp(1.f,FMath::Max(1.f,Profile.MaxChargeVisualScale),Desired);
+        FVector Grip;
+        if (!ABDBomb::FindClearHoldingPosition(this,Profile.BombRadius*100.f*Profile.BombSize*Scale,Grip)) return;
+    }
+    ReadyBombSizeFraction=Desired;
+    UpdateReadyBombPreview();
+}
+void ABDCharacter::UpdateReadyBombPreview()
+{
+    if (!ReadyBombShell || !ReadyBombWick || !ReadyBombTip) return;
+    bReadyBombVisible=CanShowReadyBomb();
+    const float Fraction=Profile.bManualBombSize ? ReadyBombSizeFraction : 0.f;
+    const float ChargeScale=FMath::Lerp(1.f,FMath::Max(1.f,Profile.MaxChargeVisualScale),Fraction);
+    const float Scale=Profile.BombSize*ChargeScale;
+    FVector Grip;
+    if (bReadyBombVisible)
+        bReadyBombVisible=ABDBomb::FindClearHoldingPosition(this,Profile.BombRadius*100.f*Scale,Grip);
+    ReadyBombShell->SetVisibility(bReadyBombVisible);
+    ReadyBombWick->SetVisibility(false);
+    ReadyBombTip->SetVisibility(false);
+    if (!bReadyBombVisible) return;
+    const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    const EBDBombType Type=Mode->GetSelectedBombType(this);
+    const bool bRemote=Type==EBDBombType::Remote;
+    if (bReadyBombWasRemote!=bRemote)
+    {
+        BDVisuals::Shape(ReadyBombShell,bRemote ? TEXT("Cube") : TEXT("Sphere"));
+        bReadyBombWasRemote=bRemote;
+    }
+    ReadyBombShell->SetWorldLocationAndRotation(Grip,GetActorRotation());
+    ReadyBombShell->SetWorldScale3D(FVector(Profile.BombRadius*(bRemote ? 1.15f : 2.f)*Scale));
+    if (ReadyBombMaterial)
+        ReadyBombMaterial->SetVectorParameterValue(TEXT("Color"),Type==EBDBombType::Impact
+            ? FLinearColor(1.f,.38f,.06f) : bRemote ? FLinearColor(.12f,.55f,.32f) : FLinearColor(.10f,.14f,.20f));
+    if (Type!=EBDBombType::Impact)
+    {
+        const float Top=Profile.BombRadius*(bRemote ? 57.5f : 100.f);
+        ReadyBombWick->SetWorldLocationAndRotation(Grip+FVector(0,0,(Top+8.f)*Scale),FRotator::ZeroRotator);
+        ReadyBombWick->SetWorldScale3D(FVector(.075f,.075f,.18f)*Scale);
+        ReadyBombTip->SetWorldLocationAndRotation(Grip+FVector(0,0,(Top+18.f)*Scale),FRotator::ZeroRotator);
+        ReadyBombTip->SetWorldScale3D(FVector(.10f)*Scale);
+        ReadyBombWick->SetVisibility(true);
+        ReadyBombTip->SetVisibility(true);
+    }
+}
+void ABDCharacter::UpdateEnergyAndCratePush(float DeltaSeconds)
+{
+    bAttemptingCratePush=false;
+    if (!IsEnergyGameplayActive() || DeltaSeconds<=0.f) return;
+    auto* Move=CastChecked<UBDCharacterMovement>(GetCharacterMovement());
+    const float InputAmount=MoveIntent.Size();
+    if (Profile.bSlowCratePush && InputAmount>.05f && Move->IsMovingOnGround() && !Move->IsBlastLocked())
+    {
+        const FVector Direction=FVector(MoveIntent.X,MoveIntent.Y,0.f).GetSafeNormal();
+        const float Radius=GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const float HalfHeight=GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const FVector Start=GetActorLocation()+FVector(0,0,2.f);
+        FHitResult Contact;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ManualCrateContact),false,this);
+        // The first blocking sweep hit supplies the actual rotated-box surface.
+        // A wall or another object in front prevents pushing through it.
+        const bool bHit=GetWorld()->SweepSingleByChannel(Contact,Start,Start+Direction*8.f,
+            FQuat::Identity,ECC_Pawn,FCollisionShape::MakeCapsule(FMath::Max(1.f,Radius-1.f),
+                FMath::Max(Radius,HalfHeight-2.f)),Query);
+        auto* Crate=bHit ? Cast<ABDCrate>(Contact.GetActor()) : nullptr;
+        if (Crate && !Crate->IsRecovering() && FMath::Abs(Contact.ImpactNormal.Z)<.35f
+            && FVector::DotProduct(Direction,-Contact.ImpactNormal)>.08f)
+        {
+            bAttemptingCratePush=true;
+            PushDirection=Direction;
+            const float AffordableSeconds=ConsumeEnergyTime(DeltaSeconds,Profile.CratePushEnergyPerSecond*InputAmount);
+            if (AffordableSeconds>0.f)
+                Crate->ApplyManualPush(Direction,Contact.ImpactPoint,InputAmount*AffordableSeconds/DeltaSeconds,
+                    DeltaSeconds,Profile);
+        }
+    }
+    PushEffort=FMath::FInterpTo(PushEffort,bAttemptingCratePush ? 1.f : 0.f,DeltaSeconds,12.f);
+    const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
+    const ABDBomb* HeldBomb=Mode ? Mode->GetBombForPlayer(this) : nullptr;
+    const bool bHoldingBomb=Profile.bBombChargeEnergy && Profile.BombChargeEnergyPerSecond>KINDA_SMALL_NUMBER
+        && IsValid(HeldBomb) && HeldBomb->GetHolder()==this && !HeldBomb->IsBanana();
+    // Holding a fully charged bomb or pushing on an empty tank still blocks recovery.
+    if ((!bAttemptingCratePush || Profile.CratePushEnergyPerSecond<=KINDA_SMALL_NUMBER) && !bHoldingBomb)
+    {
+        const float PreviousIdle=SecondsSinceEnergyUse;
+        SecondsSinceEnergyUse+=DeltaSeconds;
+        const float RegenSeconds=FMath::Max(0.f,SecondsSinceEnergyUse-FMath::Max(PreviousIdle,Profile.EnergyRegenDelay));
+        Energy=FMath::Min(GetEnergyCapacity(),Energy+RegenSeconds*Profile.EnergyRegenRate);
+    }
+}
+void ABDCharacter::UpdateSweat(float DeltaSeconds)
+{
+    SweatPhase+=DeltaSeconds*1.5f;
+    for (int32 Index=0;Index<SweatDrops.Num();++Index)
+    {
+        const float Phase=FMath::Frac(SweatPhase+Index/3.f);
+        const float Pulse=FMath::Sin(Phase*PI);
+        const float Side=Index%2==0 ? -1.f : 1.f;
+        auto* Drop=SweatDrops[Index].Get();
+        Drop->SetVisibility(PushEffort>.08f && Phase<.9f);
+        Drop->SetRelativeLocation(FVector(-3.f-Phase*12.f,Side*(46.f+Phase*23.f),83.f-Phase*56.f));
+        Drop->SetRelativeScale3D(FVector(.09f,.09f,.17f)*Pulse*PushEffort);
+        Drop->SetRelativeRotation(FRotator(0,0,-Side*22.f));
+    }
+}
 void ABDCharacter::ResetPresentation()
 {
     WalkPhase=LandingPose=ThrowPose=0.f;
+    StepSoundCooldown=AirborneSoundSeconds=AirborneDownSpeed=0.f;
     bWasAirborne=bWasHolding=false;
     VisualFacing=GetActorQuat();
     VisualRoot->SetRelativeLocation(FVector::ZeroVector);
@@ -172,24 +404,52 @@ void ABDCharacter::ResetPresentation()
     RightFoot->SetRelativeLocation(FVector(0,24,-76));
     LeftHand->SetRelativeLocation(FVector(12,-43,2));
     RightHand->SetRelativeLocation(FVector(12,43,2));
+    SweatPhase=PushEffort=0.f;
+    bAttemptingCratePush=false;
+    for (auto& Drop:SweatDrops) Drop->SetVisibility(false);
 }
 void ABDCharacter::UpdatePresentation(float DeltaSeconds)
 {
     const auto* Mode=GetWorld()->GetAuthGameMode<ABDGameMode>();
     const ABDBomb* Bomb=Mode ? Mode->GetBombForPlayer(this) : nullptr;
-    const float Walking=FMath::Clamp(GetVelocity().Size2D()/FMath::Max(1.f,WalkSpeed),0.f,1.f);
+    const float Walking=FMath::Max(PushEffort*.45f,FMath::Clamp(GetVelocity().Size2D()/FMath::Max(1.f,WalkSpeed),0.f,1.f));
     const bool bAirborne=GetCharacterMovement()->IsFalling();
-    const bool bHolding=IsValid(Bomb) && Bomb->GetHolder()==this;
-    if (bWasAirborne && !bAirborne) LandingPose=1.f;
-    if (bWasHolding && !bHolding && IsValid(Bomb) && Bomb->WasThrown()) ThrowPose=1.f;
+    const bool bActualHolding=IsValid(Bomb) && Bomb->GetHolder()==this;
+    const bool bHolding=bActualHolding || bReadyBombVisible;
+    // Only courier motion gets footsteps; the keeper's inherited animation
+    // must not emit a second stream of player sounds.
+    const bool bCourier=IsPlayerControlled() || (LocalPlayerSeat>0 && bLocalConnected);
+    if (bAirborne)
+    {
+        AirborneSoundSeconds+=DeltaSeconds;
+        AirborneDownSpeed=FMath::Max(AirborneDownSpeed,-GetVelocity().Z);
+    }
+    if (bWasAirborne && !bAirborne)
+    {
+        LandingPose=1.f;
+        // Initial spawn/respawn's tiny settle is not a blast-jump landing.
+        if (bCourier && AirborneSoundSeconds>.12f && AirborneDownSpeed>150.f)
+            BDAudio::Play(this,EBDSound::PlayerLand,this,FMath::Clamp(AirborneDownSpeed/750.f,.35f,1.f));
+        AirborneSoundSeconds=AirborneDownSpeed=0.f;
+    }
+    if (bWasHolding && !bActualHolding && IsValid(Bomb) && Bomb->WasThrown()) ThrowPose=1.f;
     bWasAirborne=bAirborne;
-    bWasHolding=bHolding;
+    bWasHolding=bActualHolding;
+    const int32 PreviousStep=FMath::FloorToInt(WalkPhase/PI);
     WalkPhase+=DeltaSeconds*(5.f+Walking*8.f);
+    StepSoundCooldown=FMath::Max(0.f,StepSoundCooldown-DeltaSeconds);
+    if (bCourier && GetCharacterMovement()->IsMovingOnGround() && GetVelocity().SizeSquared2D()>FMath::Square(35.f)
+        && PreviousStep!=FMath::FloorToInt(WalkPhase/PI) && StepSoundCooldown<=0.f)
+    {
+        BDAudio::Play(this,EBDSound::Footstep,this,IsMenuToy() ? .45f : FMath::Lerp(.45f,.8f,Walking));
+        StepSoundCooldown=.16f;
+    }
     LandingPose=FMath::Max(0.f,LandingPose-DeltaSeconds*4.f);
     ThrowPose=FMath::Max(0.f,ThrowPose-DeltaSeconds*4.f);
     const float Wobble=FMath::Sin(WalkPhase)*Walking;
-    VisualFacing=FQuat::Slerp(VisualFacing,GetActorQuat(),1.f-FMath::Exp(-12.f*DeltaSeconds)).GetNormalized();
-    const float Lean=(bAirborne ? -18.f : bHolding ? -7.f : Walking*9.f)-ThrowPose*18.f;
+    const FQuat IntendedFacing=!bHolding && PushEffort>.1f ? PushDirection.Rotation().Quaternion() : GetActorQuat();
+    VisualFacing=FQuat::Slerp(VisualFacing,IntendedFacing,1.f-FMath::Exp(-12.f*DeltaSeconds)).GetNormalized();
+    const float Lean=(bAirborne ? -18.f : bHolding ? -7.f : Walking*9.f+PushEffort*18.f)-ThrowPose*18.f;
     const float Roll=bAirborne ? FMath::Sin(WalkPhase*.5f)*12.f : -Wobble*8.f;
     const FQuat Pose=FQuat(FVector::RightVector,FMath::DegreesToRadians(Lean))
         *FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Roll));
@@ -198,10 +458,11 @@ void ABDCharacter::UpdatePresentation(float DeltaSeconds)
     VisualRoot->SetRelativeScale3D(FVector(1.f+LandingPose*.14f,1.f+LandingPose*.20f,1.f-LandingPose*.25f));
     LeftFoot->SetRelativeLocation(FVector(Wobble*13.f,-24.f,-76.f+FMath::Max(0.f,Wobble)*10.f));
     RightFoot->SetRelativeLocation(FVector(-Wobble*13.f,24.f,-76.f+FMath::Max(0.f,-Wobble)*10.f));
-    const float ArmsForward=bHolding ? 57.f : ThrowPose>0.f ? 60.f : 12.f;
-    const float ArmHeight=bAirborne ? 45.f : bHolding ? 10.f : 2.f;
+    const float ArmsForward=bHolding ? 57.f : ThrowPose>0.f ? 60.f : FMath::Lerp(12.f,57.f,PushEffort);
+    const float ArmHeight=bAirborne ? 45.f : bHolding ? 10.f : FMath::Lerp(2.f,15.f,PushEffort);
     LeftHand->SetRelativeLocation(FVector(ArmsForward,bAirborne ? -68.f : -43.f,ArmHeight-Wobble*7.f));
     RightHand->SetRelativeLocation(FVector(ArmsForward,bAirborne ? 68.f : 43.f,ArmHeight+Wobble*7.f));
+    UpdateSweat(DeltaSeconds);
 }
 void ABDCharacter::MoveInRoom(const FVector2D& Input)
 {
@@ -262,6 +523,7 @@ void ABDCharacter::Respawn()
         if (ABDBomb* Bomb=Mode->GetBombForPlayer(this)) if (Bomb->GetHolder()==this) Bomb->Release(false,false);
     }
     bRecovering = true;
+    BDAudio::Stop(this);
     MoveIntent = FVector2D::ZeroVector;
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
@@ -281,7 +543,10 @@ void ABDCharacter::FinishRespawn()
     Move->StopMovementImmediately();
     Move->SetMovementMode(MOVE_Falling);
     bRecovering = false;
+    ResetEnergy();
+    ResetReadyBombSize();
     ResetPresentation();
+    BDAudio::Play(this,EBDSound::Respawn,this);
 }
 void ABDCharacter::SetLocalPlayerSeat(int32 Index)
 {
@@ -309,6 +574,8 @@ void ABDCharacter::SetLocalPlayerConnected(bool bConnected,const FVector& SpawnP
     SpawnTransform=GetActorTransform();
     SpawnFloorZ=SpawnPosition.Z-GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     Move->SetMovementMode(MOVE_Falling);
+    ResetEnergy();
+    ResetReadyBombSize();
     ResetPresentation();
 }
 

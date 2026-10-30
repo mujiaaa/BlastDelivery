@@ -473,7 +473,9 @@ bool FBDChargedThrowIntegrationTest::RunTest(const FString& Parameters)
         X.Test->TestEqual(TEXT("Derived blast does not overwrite base impulse"), Base.BlastImpulse, 340.f);
         X.Test->TestTrue(TEXT("Full charge reaches maximum throw endpoints"), X.Bomb->GetThrowVelocity(FVector::ForwardVector).Equals(FVector(1000, 0, 270), .01f));
         X.Test->TestTrue(TEXT("Visible shell grows from its base scale exactly once"), X.Bomb->Mesh->GetRelativeScale3D().Equals(X.Scale * 2.f, .001f));
-        X.Test->TestEqual(TEXT("In open space the collider grows with the visible shell"), X.Bomb->GetWorldRadius(), X.Radius * 2.f);
+        // Growth ignores scale changes below KINDA_SMALL_NUMBER; the last
+        // sub-millimetre step can therefore remain just below the endpoint.
+        X.Test->TestEqual(TEXT("In open space the collider grows with the visible shell"), X.Bomb->GetWorldRadius(), X.Radius * 2.f, .01f);
         X.Test->TestTrue(TEXT("Physical and visible radii agree at full charge"),
             FMath::IsNearlyEqual(double(X.Bomb->GetWorldRadius()), X.Bomb->Mesh->GetComponentScale().X * 50., .01));
         X.Test->TestTrue(TEXT("Charge never changes physical bomb mass"), FMath::IsNearlyEqual(X.Bomb->Collision->GetMass(), X.Mass, .001f));
@@ -548,7 +550,8 @@ bool FBDChargedThrowIntegrationTest::RunTest(const FString& Parameters)
     {
         struct FBound { const TCHAR* Id; float Min, Max; };
         const FBound Bounds[] = {
-            {TEXT("ChargeSeconds"), .25f, 6.f}, {TEXT("MinThrowSpeed"), 0.f, 2.f}, {TEXT("MinThrowLift"), 0.f, .5f},
+            {TEXT("ChargeSeconds"), .25f, 6.f}, {TEXT("PowerChargeSeconds"), .25f, 6.f},
+            {TEXT("MinThrowSpeed"), 0.f, 2.f}, {TEXT("MinThrowLift"), 0.f, .5f},
             {TEXT("ChargeThrowExponent"), .25f, 3.f}, {TEXT("ChargeRadiusExponent"), .25f, 3.f}, {TEXT("ChargeImpulseExponent"), .25f, 3.f},
             {TEXT("MaxChargeRadiusMultiplier"), 1.f, 3.f}, {TEXT("MaxChargeImpulseMultiplier"), 1.f, 3.f}, {TEXT("MaxChargeVisualScale"), 1.f, 2.f}
         };
@@ -565,6 +568,7 @@ bool FBDChargedThrowIntegrationTest::RunTest(const FString& Parameters)
         X.Test->TestTrue(TEXT("Restore defaults restores every preview"), X.Session->GetFeature(TEXT("trajectory"))
             && X.Session->GetFeature(TEXT("landingPoint")) && X.Session->GetFeature(TEXT("blastPreview")));
         X.Session->SetParameter(TEXT("ChargeSeconds"), .25f); X.Session->SetParameter(TEXT("FuseSeconds"), 1.5f);
+        X.Session->SetParameter(TEXT("PowerChargeSeconds"), .25f);
         X.PlacePlayer(); X.Press();
         if (!X.RequireBomb()) return;
         X.Bomb->MakeBanana(); X.Scale = X.Bomb->Mesh->GetRelativeScale3D(); X.Fuse = X.Bomb->GetRemainingFuse();

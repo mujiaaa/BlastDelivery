@@ -17,6 +17,11 @@
 /Build/*/FileOpenOrder/
 /PackagedBuilds/
 /StagedBuilds/
+# Local release exports (including the upcoming single-file Windows launcher).
+/BuildOutput/
+/Releases/
+/Windows/
+/WindowsNoEditor/
 
 # Local IDE state
 .vs/
@@ -47,7 +52,9 @@ ipch/
 __pycache__/
 *.py[cod]
 /tmp/
-/Docs/
+# Keep authored documentation; only root-level generated logs/dumps are ignored.
+/*.log
+/*.dmp
 
 # Operating system metadata
 .DS_Store

@@ -16,6 +16,8 @@
 #include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Slate/SceneViewport.h"
 #include "Kismet/GameplayStatics.h"
 #include "InputKeyEventArgs.h"
@@ -117,7 +119,9 @@ struct FFixture
     }
     void CheckLevelSymbols()
     {
-        const TCHAR* Names[] = {TEXT("Controls"), TEXT("CrateGoal"), TEXT("Mirror"), TEXT("Airport"), TEXT("Jungle")};
+        const TCHAR* Names[] = {TEXT("Controls"), TEXT("CrateGoal"), TEXT("MirrorCombo"),
+            TEXT("Airport"), TEXT("Jungle")};
+        static_assert(UE_ARRAY_COUNT(Names)==UBDAlphaSession::LevelCount);
         TArray<TArray<FColor>> Images;
         const auto R = Root();
         if (!Check(R.IsValid(), TEXT("Level symbols have a visible UI root"))) return;
@@ -252,6 +256,22 @@ struct FFixture
         if (World->GetGameViewport() && World->GetGameViewport()->GetGameViewport())
             World->GetGameViewport()->GetGameViewport()->SetFixedViewportSize(Width, Height);
     }
+    bool ScrollTo(const TSharedPtr<SWidget>& Target)
+    {
+        const auto Scroll=Widget(TEXT("SScrollBox"));
+        if (!Check(Target.IsValid() && Scroll.IsValid(),TEXT("Requested control belongs to the visible tuning scroll box"))) return false;
+        StaticCastSharedPtr<SScrollBox>(Scroll)->ScrollDescendantIntoView(Target,false,EDescendantScrollDestination::Center,12.f);
+        return true;
+    }
+    bool InScrollView(const TSharedPtr<SWidget>& Target) const
+    {
+        const auto Scroll=Widget(TEXT("SScrollBox"));
+        if (!Target || !Scroll) return false;
+        const FGeometry S=Scroll->GetCachedGeometry(),G=Target->GetCachedGeometry();
+        const FVector2D Min=S.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
+        const FVector2D Max=S.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
+        return Min.X>=-1.f && Min.Y>=-1.f && Max.X<=S.GetLocalSize().X+1.f && Max.Y<=S.GetLocalSize().Y+1.f;
+    }
     void Bounds() const
     {
         const auto R = Root();
@@ -259,23 +279,42 @@ struct FFixture
         if (!R || !View) { Test->AddError(TEXT("Missing viewport/widget for layout validation")); return; }
         const FGeometry ViewGeometry = View->GetCachedGeometry();
         const FVector2D Size = ViewGeometry.GetLocalSize();
-        int32 Count = 0;
-        TFunction<void(TSharedRef<SWidget>)> Visit = [&](TSharedRef<SWidget> W)
+        int32 Count = 0, ClippedCount = 0;
+        TFunction<void(TSharedRef<SWidget>,TOptional<FSlateRect>)> Visit = [&](TSharedRef<SWidget> W,TOptional<FSlateRect> ScrollClip)
         {
             if (!W->GetVisibility().IsVisible()) return;
-            if (W->GetType() == FName(TEXT("SButton")) || W->GetType() == FName(TEXT("SCheckBox")))
+            const FGeometry G=W->GetCachedGeometry();
+            FVector2D Min=ViewGeometry.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
+            FVector2D Max=ViewGeometry.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
+            if (W->GetType()==FName(TEXT("SScrollBox")) || W->GetType()==FName(TEXT("SScrollPanel")))
             {
-                const FGeometry G = W->GetCachedGeometry();
-                const FVector2D Min = ViewGeometry.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
-                const FVector2D Max = ViewGeometry.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
-                Test->TestTrue(TEXT("Control remains inside viewport"), Min.X >= -3 && Min.Y >= -3 && Max.X <= Size.X + 3 && Max.Y <= Size.Y + 3);
-                ++Count;
+                // EVisibility remains Visible for offscreen scroll descendants. Honor
+                // the actual scroll clip while still validating the scroll viewport itself.
+                Test->TestTrue(TEXT("Scroll viewport remains inside game viewport"),Min.X>=-3 && Min.Y>=-3 && Max.X<=Size.X+3 && Max.Y<=Size.Y+3);
+                if (ScrollClip.IsSet())
+                    ScrollClip=FSlateRect(FMath::Max(Min.X,ScrollClip->Left),FMath::Max(Min.Y,ScrollClip->Top),
+                        FMath::Min(Max.X,ScrollClip->Right),FMath::Min(Max.Y,ScrollClip->Bottom));
+                else ScrollClip=FSlateRect(Min.X,Min.Y,Max.X,Max.Y);
             }
-            FChildren* C = W->GetChildren();
-            for (int32 I = 0; I < C->Num(); ++I) Visit(C->GetChildAt(I));
+            if (W->GetType()==FName(TEXT("SButton")) || W->GetType()==FName(TEXT("SCheckBox")))
+            {
+                if (ScrollClip.IsSet())
+                {
+                    Min.X=FMath::Max(Min.X,ScrollClip->Left); Min.Y=FMath::Max(Min.Y,ScrollClip->Top);
+                    Max.X=FMath::Min(Max.X,ScrollClip->Right); Max.Y=FMath::Min(Max.Y,ScrollClip->Bottom);
+                }
+                if (Max.X<=Min.X || Max.Y<=Min.Y) ++ClippedCount;
+                else
+                {
+                    Test->TestTrue(TEXT("Visible control remains inside viewport"),Min.X>=-3 && Min.Y>=-3 && Max.X<=Size.X+3 && Max.Y<=Size.Y+3);
+                    ++Count;
+                }
+            }
+            FChildren* C=W->GetChildren();
+            for (int32 I=0;I<C->Num();++I) Visit(C->GetChildAt(I),ScrollClip);
         };
-        Visit(R.ToSharedRef());
-        Test->AddInfo(FString::Printf(TEXT("Layout: %d controls within %.0fx%.0f Slate viewport"), Count, Size.X, Size.Y));
+        Visit(R.ToSharedRef(),TOptional<FSlateRect>());
+        Test->AddInfo(FString::Printf(TEXT("Layout: %d visible controls within %.0fx%.0f viewport; %d clipped scroll controls"),Count,Size.X,Size.Y,ClippedCount));
     }
     void Shot(const TCHAR* Name)
     {
@@ -401,14 +440,24 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(X.Session->GetScreen() == EBDAlphaScreen::LevelSelect, TEXT("Start button opens level selection"));
         return true;
     });
-    Step(TEXT("Five level cards and Back are clickable"), {}, [](FFixture& X)
+    Step(TEXT("Seven level cards and Back are clickable"), {}, [](FFixture& X)
     {
         if (!X.After()) return false;
         X.Check(X.Widget(TEXT("SButton"), TEXT("TUTORIAL")).IsValid(), TEXT("Tutorial card exists"));
         for (int32 I = 0; I < UBDAlphaSession::LevelCount; ++I)
             X.Check(X.Widget(TEXT("SButton"), *UBDAlphaSession::LevelTitle(I).ToUpper()).IsValid(), TEXT("Every catalog card exists"));
         X.CheckLevelSymbols();
-        X.Bounds(); X.Shot(TEXT("02-level-select.png")); X.Click(TEXT("Back"));
+        X.Bounds(); X.Shot(TEXT("02-level-select.png")); X.Resize(1024,640);
+        return true;
+    });
+    Step(TEXT("Seven level cards fit a smaller viewport"), {}, [](FFixture& X)
+    {
+        if (!X.After(.6)) return false;
+        for (int32 I = 0; I < UBDAlphaSession::LevelCount; ++I)
+            X.Check(X.Widget(TEXT("SButton"), *UBDAlphaSession::LevelTitle(I).ToUpper()).IsValid(),
+                TEXT("All seven cards remain available at the smaller resolution"));
+        X.Bounds(); X.Shot(TEXT("02-level-select-compact.png")); X.Click(TEXT("Back"));
+        X.Resize(1280,720);
         X.Check(X.Session->GetScreen() == EBDAlphaScreen::MainMenu, TEXT("Back returns to main menu"));
         return true;
     });
@@ -428,6 +477,11 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Pointer(X.Widget(TEXT("SSlider")), EKeys::LeftMouseButton, FVector2D(.35, .5));
         X.Check(X.Session->GetVolume() > .15f && X.Session->GetVolume() < .5f, TEXT("Volume slider applies"));
         X.Check(!X.Widget(TEXT("SCheckBox"), TEXT("Tutorial jump assist")), TEXT("Settings does not add tutorial-specific gameplay options"));
+        X.Check(X.Session->GetFeature(TEXT("cameraShake")), TEXT("Camera shake starts enabled"));
+        X.Checkbox(TEXT("Camera shake"));
+        X.Check(!X.Session->GetFeature(TEXT("cameraShake")), TEXT("Native Settings checkbox disables shake"));
+        X.Checkbox(TEXT("Camera shake"));
+        X.Check(X.Session->GetFeature(TEXT("cameraShake")), TEXT("Native Settings checkbox restores shake"));
         X.Bounds(); X.Shot(TEXT("03-settings.png")); X.Resize(1024, 640);
         return true;
     });
@@ -572,9 +626,8 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(X.Mode->BombsUsed == X.SavedBombs, TEXT("Continue click does not become a gameplay click")); return true;
     });
 
-    // These are visual fixtures, not a claim of completing the tutorial. The
-    // existing FiveScenes.Playthrough suite separately checks actual solutions.
-    for (int32 I = 0; I < 5; ++I)
+    // Capture the shipped corridor; Redesign.Corridor checks actual delivery.
+    for (int32 I = 0; I < 1; ++I)
         Step(TEXT("Capture a tutorial stage fixture"), [I](FFixture& X)
         {
             if (auto* Tutorial = Cast<ABDTutorialGameMode>(X.Mode))
@@ -651,11 +704,64 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(FMath::IsNearlyEqual(X.Session->GetParameter(TEXT("PlayerSize")), 1.f), TEXT("Reset button restores default value"));
         X.Click(TEXT("Bomb")); return true;
     });
-    Step(TEXT("Bomb tab reveals fast fuse slider only when enabled"), {}, [](FFixture& X)
+    Step(TEXT("Bomb experiment switches appear first and accept normal checkbox input"), {}, [](FFixture& X)
+    {
+        if (!X.After()) return false;
+        X.Check(X.Session->GetFeature(TEXT("alwaysHoldBomb")) && !X.Session->GetFeature(TEXT("manualBombSize")),
+            TEXT("Default is a ready unlit bomb with automatic charge growth"));
+        X.Checkbox(TEXT("Always hold an unlit bomb"));
+        X.Check(!X.Session->GetFeature(TEXT("alwaysHoldBomb")), TEXT("Native ready-bomb toggle can disable the new default"));
+        X.Shot(TEXT("07b-bomb-experiments-off.png"));
+        X.Checkbox(TEXT("Always hold an unlit bomb")); X.Checkbox(TEXT("Manual size: wheel / LB RB"));
+        X.Check(X.Session->GetFeature(TEXT("alwaysHoldBomb")) && X.Session->GetFeature(TEXT("manualBombSize")),
+            TEXT("Both new toggles reach the session through native activation"));
+        return true;
+    });
+    Step(TEXT("Checked experiments present clear state and relevant parameters"), {}, [](FFixture& X)
     {
         if (!X.After()) return false;
         const auto R = X.Root();
-        X.Check(R && !HasText(R.ToSharedRef(), TEXT("Collision fuse speed")), TEXT("Fast fuse slider initially hidden"));
+        if (!X.Check(R.IsValid(), TEXT("Bomb experiment panel remains visible"))) return true;
+        for (const TCHAR* Id : {TEXT("alwaysHoldBomb"), TEXT("manualBombSize")})
+        {
+            const auto Box = FindTag(R.ToSharedRef(), FName(*FString::Printf(TEXT("AlphaFeature.%s"), Id)));
+            X.Check(Box && Box->GetType() == FName(TEXT("SCheckBox")) && StaticCastSharedPtr<SCheckBox>(Box)->IsChecked(),
+                TEXT("Selected feature retains its native checked state after rendering"));
+        }
+        const auto Power = FindTag(R.ToSharedRef(), TEXT("AlphaParameter.PowerChargeSeconds"));
+        const auto Manual = FindTag(R.ToSharedRef(), TEXT("AlphaParameter.ManualBombSizeStep"));
+        X.Check(Power && !Power->IsEnabled() && Manual && Manual->IsEnabled(),
+            TEXT("Manual sizing disables automatic power time and enables wheel step"));
+        X.Bounds(); X.Shot(TEXT("07c-bomb-experiments-on.png"));
+        X.Checkbox(TEXT("Manual size: wheel / LB RB"));
+        X.Check(X.Session->GetFeature(TEXT("alwaysHoldBomb")) && !X.Session->GetFeature(TEXT("manualBombSize")),
+            TEXT("After the experiment, ready-bomb automatic growth defaults are restored"));
+        return true;
+    });
+    Step(TEXT("Bomb tab scrolls to less frequent fuse controls"), [](FFixture& X)
+    {
+        X.ScrollTo(X.Widget(TEXT("SButton"),TEXT("Fuse & impact timing")));
+    }, [](FFixture& X)
+    {
+        if (!X.After()) return false;
+        X.Check(X.InScrollView(X.Widget(TEXT("SButton"),TEXT("Fuse & impact timing"))),TEXT("Fuse section header is visibly scrolled into view"));
+        X.Click(TEXT("Fuse & impact timing")); return true;
+    });
+    Step(TEXT("Expanded fuse controls scroll into view"), {}, [](FFixture& X)
+    {
+        if (!X.After()) return false;
+        const auto R=X.Root();
+        const auto Parameter=R ? FindTag(R.ToSharedRef(),TEXT("AlphaParameter.CollisionFuseMultiplier")) : nullptr;
+        X.ScrollTo(Parameter); return true;
+    });
+    Step(TEXT("Bomb tab enables the fuse multiplier only when its feature is selected"), {}, [](FFixture& X)
+    {
+        if (!X.After()) return false;
+        const auto R = X.Root();
+        const auto Parameter = R ? FindTag(R.ToSharedRef(), TEXT("AlphaParameter.CollisionFuseMultiplier")) : nullptr;
+        X.Check(Parameter && !Parameter->IsEnabled(), TEXT("Fast fuse speed is visible but inactive before selection"));
+        X.Check(X.InScrollView(Parameter) && X.InScrollView(X.Widget(TEXT("SCheckBox"),TEXT("Short fuse on impact"))),
+            TEXT("Both the fuse checkbox and speed slider are inside the actual scroll viewport"));
         X.Checkbox(TEXT("Short fuse on impact"));
         X.Check(X.Session->GetFeature(TEXT("fastFuse")), TEXT("Fast fuse checkbox enabled")); return true;
     });
@@ -663,7 +769,8 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
     {
         if (!X.After()) return false;
         const auto R = X.Root();
-        X.Check(R && HasText(R.ToSharedRef(), TEXT("Collision fuse speed")), TEXT("Fast fuse slider appears"));
+        const auto Parameter = R ? FindTag(R.ToSharedRef(), TEXT("AlphaParameter.CollisionFuseMultiplier")) : nullptr;
+        X.Check(Parameter && Parameter->IsEnabled(), TEXT("Selecting fast fuse activates its speed slider"));
         X.Bounds(); X.Shot(TEXT("08-playground-bomb.png")); X.Click(TEXT("Crate")); return true;
     });
     Step(TEXT("Crate tab exposes its goal assist range"), {}, [](FFixture& X)
@@ -780,7 +887,7 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         Step(TEXT("Capture added level console"), {}, [Index](FFixture& X)
         {
             if (!X.After()) return false;
-            X.Check(X.Widget(TEXT("SAlphaAirportFeedback")).IsValid() == (Index == 3),
+            X.Check(X.Widget(TEXT("SAlphaAirportFeedback")).IsValid() == (Index == UBDAlphaSession::AirportLevelIndex),
                 TEXT("Airport-only status feedback does not alter other levels"));
             X.Bounds(); X.Shot(*FString::Printf(TEXT("12-level-%d-console.png"), Index + 1));
             X.Key(EKeys::Escape, IE_Pressed); X.Key(EKeys::Escape, IE_Released);

@@ -283,7 +283,8 @@ void ABDTutorialHUD::DrawHUD()
         const float Size = CheckSize*Pop;
         Check(FVector2D::ZeroVector,Size,FLinearColor(.1f,1.f,.3f));
     }
-    if ((Mode->Phase == EBDTutorialPhase::Playing || Mode->Phase == EBDTutorialPhase::Success) && IsValid(Mode->ActiveBomb))
+    if ((Mode->Phase == EBDTutorialPhase::Playing || Mode->Phase == EBDTutorialPhase::Success)
+        && IsValid(Mode->ActiveBomb) && Mode->ActiveBomb->HasTimedFuse())
     {
         FVector2D P;
         if (GetOwningPlayerController()->ProjectWorldLocationToScreen(Mode->ActiveBomb->GetActorLocation()+FVector(0,0,42),P))
