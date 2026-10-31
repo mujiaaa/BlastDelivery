@@ -199,7 +199,7 @@ private:
     FLinearColor Color = Cream;
 };
 
-enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle, MirrorRelay, MirrorCombo };
+enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle, MirrorRelay, MirrorCombo, Cliff, Spikes };
 
 // Native vector strokes keep icons legible at every window scale and do not rely
 // on an installed symbol font. Each level has its own recognizable silhouette.
@@ -256,6 +256,17 @@ struct FAlphaIconPaint
     {
         switch (Symbol)
         {
+        case EAlphaSymbol::Cliff:
+            Path({{7,83},{7,64},{29,64},{29,83}},Main);
+            Path({{64,83},{64,50},{89,50},{89,83}},Main);
+            Path({{22,49},{30,28},{46,17},{63,19},{75,32}},Accent,3);
+            Path({{64,29},{75,32},{76,21}},Accent,3);
+            Ring({19,43},7,Main,3); break;
+        case EAlphaSymbol::Spikes:
+            Path({{8,76},{21,42},{34,76},{47,42},{60,76},{73,42},{86,76},{8,76}},Main,3);
+            Path({{11,27},{83,27}},Accent,3);
+            Path({{75,19},{83,27},{75,35}},Accent,3);
+            Ring({20,15},6,Accent,3); break;
         case EAlphaSymbol::Bomb:
             Ring({46, 57}, 27, Main, 5); Path({{39, 30}, {40, 23}, {51, 23}, {53, 30}}, Main);
             Path({{46, 23}, {49, 13}, {61, 10}, {68, 16}}, Main);
@@ -332,7 +343,7 @@ public:
     {
         Symbol = Args._Symbol; Dark = Args._Dark;
         static const TCHAR* Names[] = {TEXT("Bomb"), TEXT("Controls"), TEXT("CrateGoal"), TEXT("Mirror"), TEXT("Airport"),
-            TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle"), TEXT("MirrorRelay"), TEXT("MirrorCombo")};
+            TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle"), TEXT("MirrorRelay"), TEXT("MirrorCombo"), TEXT("Cliff"), TEXT("Spikes")};
         SetTag(FName(*FString::Printf(TEXT("AlphaSymbol.%s"), Names[uint8(Symbol)])));
         SetVisibility(EVisibility::HitTestInvisible);
     }
@@ -660,7 +671,7 @@ private:
     TSharedRef<SWidget> LevelCard(int32 Index)
     {
         const auto Weak = Session;
-        static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::CrateGoal,
+        static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::Cliff, EAlphaSymbol::Spikes, EAlphaSymbol::CrateGoal,
             EAlphaSymbol::MirrorCombo, EAlphaSymbol::Airport, EAlphaSymbol::Jungle};
         static_assert(UE_ARRAY_COUNT(Symbols)==UBDAlphaSession::LevelCount);
         auto Card = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)

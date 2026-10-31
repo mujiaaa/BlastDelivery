@@ -17,7 +17,7 @@ public:
     UPROPERTY(EditDefaultsOnly, Config, Category="Tutorial|Icons") float StrokeWidth = 3.f;
     UPROPERTY(EditDefaultsOnly, Config, Category="Tutorial|Feedback") FVector2D CheckAnchor = FVector2D(.5f,.43f);
     UPROPERTY(EditDefaultsOnly, Config, Category="Tutorial|Feedback") float CheckSize = 82.f;
-private:
+protected:
     FVector2D Origin;
     float Scale = 1.f;
     FLinearColor Ink;

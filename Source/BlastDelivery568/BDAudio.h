@@ -12,7 +12,7 @@ enum class EBDSound : uint8
 {
     Footstep, BombCharge, BombThrow, BombFuse, BombExplosion, CrateSlide,
     CrateImpact, PlayerLand, Respawn, GoalComplete, BananaDrop, BananaLand,
-    BananaPush, KeyUnlock, KeeperChew, PeelSlip, PeelCrush, Count
+    BananaPush, KeyUnlock, KeeperChew, PeelSlip, PeelCrush, SpikeRetract, Count
 };
 
 USTRUCT()

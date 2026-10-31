@@ -137,8 +137,8 @@ public:
         if (Phase==2)
         {
             if (World->GetTimeSeconds()-Mark<1) return false;
-            Test->TestEqual(TEXT("Only one Mirror is offered in the five-level catalog"),UBDAlphaSession::MirrorLevelCount,1);
-            Test->TestEqual(TEXT("The updated catalog contains five levels"),UBDAlphaSession::LevelCount,5);
+            Test->TestEqual(TEXT("Only one Mirror is offered in the catalog"),UBDAlphaSession::MirrorLevelCount,1);
+            Test->TestEqual(TEXT("The catalog includes Cliff and Spikes"),UBDAlphaSession::LevelCount,7);
             Test->TestEqual(TEXT("The active Mirror uses the reference layout"),Mode->GetStageLayout(),3);
             Test->TestEqual(TEXT("Reference room has exactly two mirrors"),Mode->GetMirrors().Num(),2);
             Test->TestEqual(TEXT("Reference room has exactly two edge lasers"),Mode->GetLasers().Num(),2);

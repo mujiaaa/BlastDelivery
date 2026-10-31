@@ -15,11 +15,14 @@ class BLASTDELIVERY568_API UBDAlphaSession : public UGameInstance
     GENERATED_BODY()
 public:
     virtual void Init() override;
-    static constexpr int32 FirstMirrorLevelIndex = 2;
+    static constexpr int32 CliffLevelIndex = 1;
+    static constexpr int32 SpikeLevelIndex = 2;
+    static constexpr int32 PlaygroundLevelIndex = 3;
+    static constexpr int32 FirstMirrorLevelIndex = 4;
     static constexpr int32 MirrorLevelCount = 1;
-    static constexpr int32 AirportLevelIndex = 3;
-    static constexpr int32 JungleLevelIndex = 4;
-    static constexpr int32 LevelCount = 5;
+    static constexpr int32 AirportLevelIndex = 5;
+    static constexpr int32 JungleLevelIndex = 6;
+    static constexpr int32 LevelCount = 7;
     static bool IsMirrorLevelIndex(int32 Index)
     {
         return Index >= FirstMirrorLevelIndex && Index < FirstMirrorLevelIndex + MirrorLevelCount;

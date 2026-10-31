@@ -326,7 +326,7 @@ bool FBDEnergyChargeTest::RunTest(const FString& Parameters)
     {
         if (X.Player->IsRecovering()) return false;
         X.Test->TestTrue(TEXT("A respawn restores energy without a level reset"),
-            X.Player->GetEnergyFraction() > .999f && X.Session->GetCurrentLevelIndex() == 1);
+            X.Player->GetEnergyFraction() > .999f && X.Session->GetCurrentLevelIndex() == UBDAlphaSession::PlaygroundLevelIndex);
         return true;
     });
     Step(F, TEXT("A used energy bar appears at fixed screen-bottom coordinates"), [](FFixture& X)

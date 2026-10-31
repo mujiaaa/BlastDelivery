@@ -147,7 +147,7 @@ bool FBDAudioPCMTest::RunTest(const FString& Parameters)
             if(I+1<uint8(EBDSound::Count))Reel.AddZeroed(UBDAudioSubsystem::SampleRate*3/10);
         }
     }
-    TestEqual(TEXT("Each of the seventeen cues has a distinct waveform"),Hashes.Num(),int32(EBDSound::Count));
+    TestEqual(TEXT("Every sound cue has a distinct waveform"),Hashes.Num(),int32(EBDSound::Count));
     if(bPreviews)
     {
         TestTrue(TEXT("Export combined cue preview reel"),BDAudioTests::SavePreview(Folder/TEXT("AllCues.wav"),Reel));
@@ -163,7 +163,7 @@ bool FBDAudioCoreTest::RunTest(const FString& Parameters)
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Maps/Tutorial")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     const auto F=MakeShared<FFixture>(this);
-    Step(F,TEXT("Load current Playground"),[](FFixture& X){X.Session->StartPlayground();},[](FFixture& X){auto* P=Cast<ABDAlphaPlaygroundGameMode>(X.Mode);return X.After(.5f) && P && P->IsRoomReady() && X.Session->GetCurrentLevelIndex()==1;});
+    Step(F,TEXT("Load current Playground"),[](FFixture& X){X.Session->StartPlayground();},[](FFixture& X){auto* P=Cast<ABDAlphaPlaygroundGameMode>(X.Mode);return X.After(.5f) && P && P->IsRoomReady() && X.Session->GetCurrentLevelIndex()==UBDAlphaSession::PlaygroundLevelIndex;});
     Step(F,TEXT("Real grounded walking triggers footsteps"),[](FFixture& X){
         X.Session->ResetTuning();X.Session->SetParameter(TEXT("FuseSeconds"),3.f);X.Session->SetParameter(TEXT("ChargeSeconds"),1.1f);
         X.Session->SetFeature(TEXT("bombChargeEnergy"),false);X.Session->SetFeature(TEXT("fastFuse"),false);

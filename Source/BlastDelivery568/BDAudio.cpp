@@ -11,13 +11,15 @@ constexpr int32 MaxVoices = 28;
 constexpr int32 MaxLoops = 12;
 float Duration(EBDSound Cue)
 {
-    static constexpr float Values[] = {.12f,1.f,.28f,1.f,.72f,1.f,.20f,.22f,.48f,.72f,.26f,.18f,1.f,.46f,1.2f,.43f,.28f};
+    static constexpr float Values[] = {.12f,1.f,.28f,1.f,.72f,1.f,.20f,.22f,.48f,.72f,.26f,.18f,1.f,.46f,1.2f,.43f,.28f,.8f};
+    static_assert(UE_ARRAY_COUNT(Values)==static_cast<int32>(EBDSound::Count));
     return Values[static_cast<int32>(Cue)];
 }
 float Gain(EBDSound Cue)
 {
     // Continuous layers stay below discrete gameplay events in the shared mix.
-    static constexpr float Values[] = {.22f,.17f,.37f,.13f,.62f,.16f,.36f,.31f,.43f,.55f,.30f,.28f,.17f,.38f,.26f,.40f,.38f};
+    static constexpr float Values[] = {.22f,.17f,.37f,.13f,.62f,.16f,.36f,.31f,.43f,.55f,.30f,.28f,.17f,.38f,.26f,.40f,.38f,.34f};
+    static_assert(UE_ARRAY_COUNT(Values)==static_cast<int32>(EBDSound::Count));
     return Values[static_cast<int32>(Cue)];
 }
 float Cooldown(EBDSound Cue)
@@ -110,6 +112,11 @@ TArray<int16> Synthesize(EBDSound Cue)
             Phase+=Tau*FMath::Lerp(430.f,120.f,U)/UBDAudioSubsystem::SampleRate;
             V=.7f*Ping(T,110.f,24.f)+Low*1.1f*FMath::Exp(-T*16.f)
                 +.25f*FMath::Sin(Phase)*FMath::Sin(PI*U); break;
+        case EBDSound::SpikeRetract:
+            // Brief ratcheting scrape and descending servo, ending in a soft latch.
+            Phase+=Tau*FMath::Lerp(250.f,85.f,U)/UBDAudioSubsystem::SampleRate;
+            V=(Low*.9f*(.65f+.35f*FMath::Sin(Tau*37.f*T))+.18f*FMath::Sin(Phase)
+                +Hiss*.045f)*FMath::Sin(PI*U)+.6f*Ping(T-.68f,120.f,32.f); break;
         default: break;
         }
         V*=Envelope(T,D,.006f,UBDAudioSubsystem::IsLoopCue(Cue)?.012f:.035f);
@@ -127,7 +134,7 @@ const TCHAR* UBDAudioSubsystem::CueName(EBDSound Cue)
 {
     static const TCHAR* Names[]={TEXT("Footstep"),TEXT("BombCharge"),TEXT("BombThrow"),TEXT("BombFuse"),TEXT("BombExplosion"),
         TEXT("CrateSlide"),TEXT("CrateImpact"),TEXT("PlayerLand"),TEXT("Respawn"),TEXT("GoalComplete"),TEXT("BananaDrop"),
-        TEXT("BananaLand"),TEXT("BananaPush"),TEXT("KeyUnlock"),TEXT("KeeperChew"),TEXT("PeelSlip"),TEXT("PeelCrush")};
+        TEXT("BananaLand"),TEXT("BananaPush"),TEXT("KeyUnlock"),TEXT("KeeperChew"),TEXT("PeelSlip"),TEXT("PeelCrush"),TEXT("SpikeRetract")};
     static_assert(UE_ARRAY_COUNT(Names)==static_cast<int32>(EBDSound::Count));
     return Cue<EBDSound::Count?Names[static_cast<int32>(Cue)]:TEXT("Invalid");
 }

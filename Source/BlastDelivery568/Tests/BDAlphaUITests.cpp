@@ -119,7 +119,7 @@ struct FFixture
     }
     void CheckLevelSymbols()
     {
-        const TCHAR* Names[] = {TEXT("Controls"), TEXT("CrateGoal"), TEXT("MirrorCombo"),
+        const TCHAR* Names[] = {TEXT("Controls"), TEXT("Cliff"), TEXT("Spikes"), TEXT("CrateGoal"), TEXT("MirrorCombo"),
             TEXT("Airport"), TEXT("Jungle")};
         static_assert(UE_ARRAY_COUNT(Names)==UBDAlphaSession::LevelCount);
         TArray<TArray<FColor>> Images;
@@ -868,7 +868,7 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(X.Mode->BombsUsed == 0, TEXT("Replay resets usage"));
         X.Mode->bCompleted = true; return true;
     });
-    for (int32 Index = 2; Index < UBDAlphaSession::LevelCount; ++Index)
+    for (int32 Index = UBDAlphaSession::PlaygroundLevelIndex + 1; Index < UBDAlphaSession::LevelCount; ++Index)
     {
         Step(TEXT("Result Next level advances through the catalog"), {}, [](FFixture& X)
         {

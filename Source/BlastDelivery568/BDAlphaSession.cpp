@@ -14,14 +14,14 @@
 namespace
 {
 constexpr const TCHAR* AlphaPreferences = TEXT("BlastDelivery.AlphaPreferences");
-constexpr float TimeTargets[] = {120.f,180.f,300.f,420.f,420.f};
-constexpr int32 BombTargets[] = {8,12,20,24,24};
+constexpr float TimeTargets[] = {120.f,150.f,240.f,180.f,300.f,420.f,420.f};
+constexpr int32 BombTargets[] = {8,3,6,12,20,24,24};
 static_assert(UE_ARRAY_COUNT(TimeTargets)==UBDAlphaSession::LevelCount);
 static_assert(UE_ARRAY_COUNT(BombTargets)==UBDAlphaSession::LevelCount);
 const TCHAR* StarSaveKey(int32 Index)
 {
     // Stable identifiers keep stars with their level when the catalog expands.
-    static const TCHAR* Keys[] = {TEXT("TutorialStars"),TEXT("PlaygroundStars"),
+    static const TCHAR* Keys[] = {TEXT("TutorialStars"),TEXT("CliffStars"),TEXT("SpikeStars"),TEXT("PlaygroundStars"),
         TEXT("MirrorDeliveryStars"),
         TEXT("AirportStars"),TEXT("JungleStars")};
     static_assert(UE_ARRAY_COUNT(Keys)==UBDAlphaSession::LevelCount);
@@ -30,7 +30,7 @@ const TCHAR* StarSaveKey(int32 Index)
 int32 LegacyStarLevel(int32 Index)
 {
     // The rebuilt mirror puzzle starts fresh; other levels retain their original saves.
-    static constexpr int32 OldIndices[] = {0,1,-1,3,4};
+    static constexpr int32 OldIndices[] = {0,-1,-1,1,-1,3,4};
     static_assert(UE_ARRAY_COUNT(OldIndices)==UBDAlphaSession::LevelCount);
     return OldIndices[Index];
 }
@@ -223,7 +223,7 @@ void UBDAlphaSession::SetScreen(EBDAlphaScreen Value)
 }
 FString UBDAlphaSession::LevelTitle(int32 Index)
 {
-    static const TCHAR* Titles[] = {TEXT("Tutorial"),TEXT("Playground"),TEXT("Mirror"),TEXT("Airport"),TEXT("Jungle")};
+    static const TCHAR* Titles[] = {TEXT("Tutorial"),TEXT("Cliff"),TEXT("Spikes"),TEXT("Playground"),TEXT("Mirror"),TEXT("Airport"),TEXT("Jungle")};
     static_assert(UE_ARRAY_COUNT(Titles)==LevelCount);
     return Index >= 0 && Index < LevelCount ? Titles[Index] : TEXT("");
 }
@@ -249,11 +249,11 @@ void UBDAlphaSession::ShowMainMenu()
 }
 void UBDAlphaSession::ShowLevelSelect() { bShowHelp=false; bTuningVisible=false; SetScreen(EBDAlphaScreen::LevelSelect); }
 void UBDAlphaSession::StartTutorial() { StartLevel(0); }
-void UBDAlphaSession::StartPlayground() { StartLevel(1); }
+void UBDAlphaSession::StartPlayground() { StartLevel(PlaygroundLevelIndex); }
 void UBDAlphaSession::StartLevel(int32 Index)
 {
     if (Index<0 || Index>=LevelCount) return;
-    CurrentLevelIndex=Index; bPlayground=Index==1;
+    CurrentLevelIndex=Index; bPlayground=Index==PlaygroundLevelIndex;
     if (Index==0) bSimpleControls=true;
     bShowHelp=false; bShowHUD=true; bTuningVisible=false; bLoadingLevel=true;
     bPracticeRun=false;
@@ -275,10 +275,10 @@ void UBDAlphaSession::StartLevel(int32 Index)
         || Settings.bBombChargeEnergy != Defaults.bBombChargeEnergy
         || Settings.bShowEnergyBar != Defaults.bShowEnergyBar
         || Settings.bShowEnergyArc != Defaults.bShowEnergyArc;
-    const TCHAR* Maps[] = {TEXT("/Game/Maps/FiveSceneTutorial"),TEXT("/Game/Maps/Tutorial"),
+    const TCHAR* Maps[] = {TEXT("/Game/Maps/FiveSceneTutorial"),TEXT("/Game/Maps/Tutorial"),TEXT("/Game/Maps/Tutorial"),TEXT("/Game/Maps/Tutorial"),
         TEXT("/Game/Maps/Tutorial"),
         TEXT("/Game/Maps/Tutorial"),TEXT("/Game/Maps/JungleBananaTrap")};
-    const TCHAR* Modes[] = {TEXT(""),TEXT("game=/Script/BlastDelivery568.BDAlphaPlaygroundGameMode"),
+    const TCHAR* Modes[] = {TEXT(""),TEXT("game=/Script/BlastDelivery568.BDCliffGameMode"),TEXT("game=/Script/BlastDelivery568.BDSpikeGameMode"),TEXT("game=/Script/BlastDelivery568.BDAlphaPlaygroundGameMode"),
         TEXT("game=/Script/BlastDelivery568.BDAlphaMirrorComboGameMode"),
         TEXT("game=/Script/BlastDelivery568.BDAlphaAirportGameMode"),TEXT("game=/Script/BlastDelivery568.BDJungleGameMode")};
     static_assert(UE_ARRAY_COUNT(Maps)==LevelCount);
