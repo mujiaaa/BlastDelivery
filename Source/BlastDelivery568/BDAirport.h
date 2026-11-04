@@ -59,6 +59,7 @@ public:
     int32 GetPlayerRespawns() const { return PlayerRespawns; }
     int32 GetCargoRespawns() const { return CargoRespawns; }
     void NotifyAirportRecovery(bool bPlayer);
+    FVector IntroWindAt(const FVector& WorldPoint) const;
     FVector WindAAt(const FVector& WorldPoint) const;
     FVector WindBAt(const FVector& WorldPoint) const;
     FString GetStageStatus() const;
@@ -96,6 +97,7 @@ private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> ConsoleALamp;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> ConsoleBLamp;
     UPROPERTY() TObjectPtr<AStaticMeshActor> Diverter;
+    UPROPERTY() TObjectPtr<AActor> RotorIntro;
     UPROPERTY() TObjectPtr<AActor> RotorA;
     UPROPERTY() TObjectPtr<AActor> RotorB;
     UPROPERTY() TObjectPtr<UTextRenderComponent> ConsoleAHint;
@@ -105,14 +107,27 @@ private:
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> WindTrailsA;
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> WindTrailsB;
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> WindRibbon;
+<<<<<<< Updated upstream
+=======
+    UPROPERTY() TArray<TObjectPtr<AActor>> IntroWindArrows;
+    UPROPERTY() TArray<TObjectPtr<AActor>> WindArrowsA;
+    UPROPERTY() TArray<TObjectPtr<AActor>> WindArrowsB;
+>>>>>>> Stashed changes
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> WindPulseA;
     UPROPERTY() TArray<TObjectPtr<AStaticMeshActor>> WindPulseB;
 
     bool bReady=false, bCargoAccepted=false, bXrayPowered=true;
     bool bReturning=false, bScanDecided=false, bShuttleMoving=false, bShuttleToEnd=true;
+<<<<<<< Updated upstream
     bool bArrived=false, bEngineA=true, bEngineB=false, bHasShutdown=false;
     bool bHasStartedB=false, bHasGuidedCargo=false, bDockBlastFlight=false;
     bool bCameraDetecting=false, bCargoWasRecovering=false;
+=======
+    bool bArrived=false, bEngineA=true, bEngineB=true, bHasShutdown=false;
+    bool bHasStartedB=true, bHasGuidedCargo=false, bDockBlastFlight=false;
+    bool bCameraDetecting=false, bCameraSecondaryDetecting=false, bCargoWasRecovering=false;
+    bool bAirportDemoActive=false;
+>>>>>>> Stashed changes
     int32 PlayerRespawns=0, CargoRespawns=0;
     int32 BeltSegment=-1, RouteKind=0, Rejections=0, CheckpointStage=0;
     float CameraExposure=0, SmokeRemaining=0, ShuttleDwell=0, WindPinnedTime=0;

@@ -18,6 +18,13 @@
 /PackagedBuilds/
 /StagedBuilds/
 
+# Local packaging intermediates and shareable release exports.
+/BuildOutput/
+/Builds/
+/Releases/
+/Windows/
+/WindowsNoEditor/
+
 # Local IDE state
 .vs/
 .vscode/
@@ -48,6 +55,10 @@ __pycache__/
 *.py[cod]
 /tmp/
 /Docs/
+
+# Generated root-level logs and crash dumps.
+/*.log
+/*.dmp
 
 # Operating system metadata
 .DS_Store

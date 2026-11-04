@@ -5,6 +5,8 @@
 #include "../BDAlphaSession.h"
 #include "../BDAlphaMenu.h"
 #include "../BDAlphaPlayground.h"
+#include "../BDTraversalLevels.h"
+#include "../BDPracticeLevels.h"
 #include "../BDMirrorLab.h"
 #include "../BDAirport.h"
 #include "../BDJungle.h"
@@ -28,7 +30,7 @@ class FRun : public IAutomationLatentCommand
 {
     FAutomationTestBase* Test;
     int32 Level=0,Stage=0;
-    double Deadline=FPlatformTime::Seconds()+180.;
+    double Deadline=FPlatformTime::Seconds()+240.;
     float WorldMark=0;
     int32 Used=0;
     FVector MenuPosition=FVector::ZeroVector;
@@ -47,10 +49,22 @@ class FRun : public IAutomationLatentCommand
         switch (Level)
         {
         case 0: return Cast<ABDTutorialGameMode>(Mode)!=nullptr;
+<<<<<<< Updated upstream
         case 1: return Cast<ABDAlphaPlaygroundGameMode>(Mode) && Cast<ABDAlphaPlaygroundGameMode>(Mode)->IsRoomReady();
         case 2: return Cast<ABDAlphaMirrorGameMode>(Mode) && Cast<ABDAlphaMirrorGameMode>(Mode)->IsRoomReady();
         case 3: return Cast<ABDAlphaAirportGameMode>(Mode) && Cast<ABDAlphaAirportGameMode>(Mode)->IsRoomReady();
         case 4: return Cast<ABDJungleGameMode>(Mode)!=nullptr;
+=======
+        case UBDAlphaSession::ShortTossLevelIndex:
+        case UBDAlphaSession::LongTossLevelIndex:
+        case UBDAlphaSession::TimingLevelIndex: return Cast<ABDPracticeGameMode>(Mode) && Cast<ABDPracticeGameMode>(Mode)->IsReady();
+        case UBDAlphaSession::CliffLevelIndex:
+        case UBDAlphaSession::SpikeLevelIndex: return Cast<ABDTraversalGameMode>(Mode) && Cast<ABDTraversalGameMode>(Mode)->IsReady();
+        case UBDAlphaSession::PlaygroundLevelIndex: return Cast<ABDAlphaPlaygroundGameMode>(Mode) && Cast<ABDAlphaPlaygroundGameMode>(Mode)->IsRoomReady();
+        case UBDAlphaSession::FirstMirrorLevelIndex: return Cast<ABDAlphaMirrorGameMode>(Mode) && Cast<ABDAlphaMirrorGameMode>(Mode)->IsRoomReady();
+        case UBDAlphaSession::AirportLevelIndex: return Cast<ABDAlphaAirportGameMode>(Mode) && Cast<ABDAlphaAirportGameMode>(Mode)->IsRoomReady();
+        case UBDAlphaSession::JungleLevelIndex: return Cast<ABDJungleGameMode>(Mode)!=nullptr;
+>>>>>>> Stashed changes
         default: return false;
         }
     }
@@ -143,7 +157,7 @@ public:
             Test->TestEqual(TEXT("Dropped bomb uses its normal burn rate"),Bomb->GetFuseBurnRate(),1.f);
             ClearProbe();
             if (++Level<UBDAlphaSession::LevelCount) { Stage=0; return false; }
-            Session->ResetTuning(); Session->StartLevel(2); Stage=4; return false;
+            Session->ResetTuning(); Session->StartLevel(UBDAlphaSession::FirstMirrorLevelIndex); Stage=4; return false;
         }
         if (Stage==4)
         {

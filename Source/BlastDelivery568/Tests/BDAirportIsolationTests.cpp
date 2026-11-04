@@ -8,6 +8,7 @@
 #include "../BDCharacter.h"
 #include "../BDCrate.h"
 #include "../BDJungle.h"
+#include "../BDJungleProps.h"
 #include "../BDMirrorLab.h"
 #include "../BDPlayerController.h"
 #include "../BDPuzzleActors.h"
@@ -41,7 +42,7 @@ class FRoundTrip final : public IAutomationLatentCommand
 
     bool DestinationReady(ABDGameMode* Mode) const
     {
-        if (Destination == 2)
+        if (UBDAlphaSession::IsMirrorLevelIndex(Destination))
         {
             const auto* MirrorMode = Cast<ABDAlphaMirrorGameMode>(Mode);
             return MirrorMode && MirrorMode->IsRoomReady();
@@ -60,7 +61,7 @@ class FRoundTrip final : public IAutomationLatentCommand
         Test->TestTrue(TEXT("Existing level retains shared blast radius in centimetres"),
             FMath::IsNearlyEqual(Mode->BlastRadius, 420.f, .05f));
         Test->TestTrue(TEXT("Existing level still owns a normal shared delivery crate"),
-            Mode->Crate->GetClass() == ABDCrate::StaticClass());
+            Mode->Crate->IsA<ABDCrate>());
     }
 
 public:
@@ -127,7 +128,11 @@ public:
             if (auto* MirrorMode = Cast<ABDAlphaMirrorGameMode>(Mode))
             {
                 Test->TestTrue(TEXT("Mirror uses its ordinary courier, not an Airport pawn"), Player->GetClass() == ABDCharacter::StaticClass());
+<<<<<<< Updated upstream
                 if (!Test->TestTrue(TEXT("Four-corner mirror layout remains available after Airport"), MirrorMode->GetMirrors().Num() == 4)) return true;
+=======
+                if (!Test->TestTrue(TEXT("Retained two-mirror puzzle remains available after Airport"), MirrorMode->GetMirrors().Num() == 2)) return true;
+>>>>>>> Stashed changes
                 Mirror = MirrorMode->GetMirrors()[0];
                 InitialMirrorYaw = Mirror->GetCurrentYaw();
                 Test->TestTrue(TEXT("A blast event still starts the mirror's quarter turn"),
@@ -140,7 +145,9 @@ public:
                 if (!Test->TestNotNull(TEXT("Jungle keeps its sliding courier subclass"), JunglePlayer)) return true;
                 InitialCheckpoint = JungleMode->CheckpointIndex;
                 JunglePlayer->FacePoint(JunglePlayer->GetActorLocation() + FVector(0, -200, 0));
-                Test->TestTrue(TEXT("Jungle slide can still start after leaving Airport"), JunglePlayer->StartSlide(120.f, 150.f));
+                // Use the current peel's slip profile: 0.45 s of travel followed
+                // by the get-up animation, rather than the retired long slide.
+                Test->TestTrue(TEXT("Jungle slide can still start after leaving Airport"), JunglePlayer->StartSlide(130.f, 280.f));
                 FrozenSlide = JunglePlayer->GetSlideRemaining();
                 Test->TestFalse(TEXT("Merely visiting Airport does not open the Jungle passage"), JungleMode->Passage->bOpen || JungleMode->bPassageCleared);
             }
@@ -197,7 +204,9 @@ public:
             {
                 auto* JunglePlayer = CastChecked<ABDJungleCharacter>(Player);
                 Test->TestFalse(TEXT("Jungle resumes and finishes its short slide"), JunglePlayer->IsSliding());
-                Test->TestTrue(TEXT("Jungle slide made progress along its fixed route"), Player->GetActorLocation().Y < FrozenPosition.Y - 80.f);
+                const FVector Travel=Player->GetActorLocation()-FrozenPosition;
+                Test->TestTrue(TEXT("Jungle slide made bounded progress along its fixed route"),
+                    Travel.Y < -80.f && Travel.Y > -135.f && FMath::Abs(Travel.X)<5.f);
             }
             Bomb->Destroy();
             Bomb.Reset();
@@ -239,25 +248,28 @@ public:
                 Test->TestFalse(TEXT("Jungle respawn still grants capture grace"), JungleMode->CanCatchPlayer());
                 Test->TestEqual(TEXT("Jungle respawn preserves checkpoint progress"), JungleMode->CheckpointIndex, InitialCheckpoint);
                 Test->TestFalse(TEXT("Jungle respawn does not open the gate"), JungleMode->Passage->bOpen || JungleMode->bPassageCleared);
-                ABDBananaZone* Zone = nullptr;
-                for (TActorIterator<ABDBananaZone> It(World); It; ++It)
-                    if (It->ZoneId == TEXT("A")) { Zone = *It; break; }
-                if (!Test->TestNotNull(TEXT("Authored Jungle banana zone remains present"), Zone)) return true;
-                FVector Position = Zone->GetActorLocation();
-                Position.Z = Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f;
-                Player->GetCharacterMovement()->StopMovementImmediately();
-                Player->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
                 Bomb = Mode->DrawBomb(Player);
-                if (!Test->TestNotNull(TEXT("Jungle banana remains drawable with the shared bomb interface"), Bomb.Get())) return true;
-                Test->TestTrue(TEXT("Jungle's zone conversion remains active after Airport"), Bomb->IsBanana());
-                const float BananaFuse = Bomb->GetRemainingFuse();
-                Bomb->Tick(8.f);
-                Test->TestTrue(TEXT("Jungle banana keeps its non-burning fuse rule"), FMath::IsNearlyEqual(Bomb->GetRemainingFuse(), BananaFuse, .001f));
-                Bomb->Explode();
-                Test->TestTrue(TEXT("Jungle banana refuses the shared explosion path"), Bomb.IsValid());
-                Test->TestEqual(TEXT("Harmless banana still occupies its owner's bomb slot"), Mode->GetOwnedBombCount(Player), 1);
-                if (Bomb.IsValid()) Bomb->Destroy();
+                if (!Test->TestNotNull(TEXT("Jungle retains the player's shared charged bombs after Airport"), Bomb.Get())) return true;
+                Test->TestFalse(TEXT("Tree fruit never replaces the player's bomb type"), Bomb->IsBanana());
+                Bomb->Destroy();
                 Bomb.Reset();
+                ABDBananaTree* Tree = nullptr;
+                for (TActorIterator<ABDBananaTree> It(World); It; ++It)
+                    if (It->bHasBananas) { Tree = *It; break; }
+                if (!Test->TestNotNull(TEXT("Authored fruit tree remains present after Airport travel"), Tree)) return true;
+                Tree->HitByBomb();
+                Test->TestTrue(TEXT("Jungle tree still responds to its bomb event"), Tree->HasDroppedFruit());
+                ABDBomb* Fruit = nullptr;
+                for (TActorIterator<ABDBomb> It(World); It; ++It)
+                    if (!It->IsActorBeingDestroyed() && It->IsBanana()) { Fruit = *It; break; }
+                if (!Test->TestNotNull(TEXT("Tree creates independent physical fruit"), Fruit)) return true;
+                Test->TestFalse(TEXT("Player cannot pick up tree fruit as a bomb"), Fruit->TryPickup(Player));
+                Test->TestEqual(TEXT("Tree fruit uses no player bomb slot"), Mode->GetOwnedBombCount(Player), 0);
+                const float FruitFuse = Fruit->GetRemainingFuse();
+                Fruit->Tick(8.f);
+                Test->TestTrue(TEXT("Tree fruit has no burning fuse"), FMath::IsNearlyEqual(Fruit->GetRemainingFuse(), FruitFuse, .001f));
+                Fruit->Explode();
+                Test->TestFalse(TEXT("Tree fruit cannot explode as a bomb"), Fruit->IsActorBeingDestroyed());
             }
             PC->SetActorTickEnabled(true);
             return true;
@@ -273,7 +285,7 @@ bool FBDAirportMirrorIsolation::RunTest(const FString& Parameters)
 {
     ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Maps/Tutorial")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
-    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<BDAirportIsolationTests::FRoundTrip>(this, 2));
+    FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<BDAirportIsolationTests::FRoundTrip>(this, UBDAlphaSession::FirstMirrorLevelIndex));
     ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
     return true;
 }

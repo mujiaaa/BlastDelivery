@@ -18,6 +18,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhysicsEngine/BodyInstance.h"
+<<<<<<< Updated upstream
 
 namespace BDAirport
 {
@@ -28,6 +29,23 @@ const FVector CargoStart(-10,.64f,-8.6f), WeightStart(-7,.64f,7), PlayerStart(4,
 const FVector Plate(-2.7f,.08f,10.7f), CarStart(16.5f,0,0), CarEnd(28.5f,0,0);
 const FVector ControlA(37.1f,.65f,5.6f), ControlB(47,.8f,5.1f);
 const FVector EngineA(WindX,1.38f,7.65f), EngineB(44.45f,1.38f,-.2f);
+=======
+#include "Sound/SoundGroups.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+
+namespace BDAirport
+{
+constexpr float WindX=-8.2f, RampX=-.5f, RampStart=-3.f, RampEnd=3.5f, PlaneX=RampX, PlaneZ=5.5f;
+constexpr float RampHeight=0.f, HoldHeight=1.3f, AStart=WindX-.85f, AEnd=WindX+.85f;
+const float BMaxReach=18.f;
+constexpr float ClearDuration=3.5f, RebuildSpeed=24.f, SmokeRadius=0.f;
+const FVector CargoStart(-25.4f,.64f,0), WeightStart(-25.4f,.64f,0), PlayerStart(-27.4f,.95f,0);
+const FVector Plate(-17.7f,.08f,10.7f), CarStart(16.5f,0,0), CarEnd(28.5f,0,0);
+const FVector ControlA(-5.6f,.65f,1.8f), ControlB(7.3f,.8f,-4.65f);
+const FVector EngineA(WindX,1.38f,7.0f), EngineB(5.4f,1.38f,-3.35f);
+>>>>>>> Stashed changes
 
 FActorSpawnParameters Spawn()
 {
@@ -237,6 +255,150 @@ void ABDAlphaAirportGameMode::BeginPlay()
     BDVisuals::Tint(Backdrop->GetStaticMeshComponent(),BDAlphaLook::Color(TEXT("Backdrop")),true);
     BuildSecurity(); BuildDock(); BuildLoading(); BuildActors(); BuildWindVisuals();
     TryPossessPlayer();
+<<<<<<< Updated upstream
+=======
+#if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(),TEXT("BDAirportBetaCheck")))
+    {
+        FTimerHandle CheckHandle;
+        GetWorldTimerManager().SetTimer(CheckHandle,FTimerDelegate::CreateWeakLambda(this,
+            [this,Step=0,Age=0.f,OK=true]() mutable
+        {
+            Age+=.1f;
+            if (Step==0 && Age>.5f)
+            {
+                FHitResult EngineHit;
+                FCollisionQueryParams EngineQuery(SCENE_QUERY_STAT(BetaEngineCollision),false,AirportPlayer);
+                const bool HitEngine=GetWorld()->SweepSingleByChannel(EngineHit,
+                    FromUnity(FVector(-13.f,.7f,3.4f)),FromUnity(FVector(-10.f,.7f,3.4f)),
+                    FQuat::Identity,ECC_PhysicsBody,FCollisionShape::MakeBox(FVector(45)),EngineQuery);
+                OK &= HitEngine && EngineHit.GetActor() && EngineHit.GetActor()->ActorHasTag(TEXT("PracticeEngineCollision")) && RotorIntro && !RotorIntro->GetActorRotation().IsNearlyZero();
+                OK &= !IntroWindAt(FromUnity(FVector(-11.65f,.7f,-7.5f))).IsNearlyZero();
+                UE_LOG(LogTemp,Display,TEXT("BETA_CHECK engineCollision=%d rotor=%s longWind=%d"),HitEngine,
+                    *RotorIntro->GetActorRotation().ToString(),!IntroWindAt(FromUnity(FVector(-11.65f,.7f,-7.5f))).IsNearlyZero());
+                OK &= bEngineB && !ConsoleBLamp && !ConsoleBHint && CheckpointStage==0;
+                OK &= IntroWindAt(FromUnity(FVector(-11.65f,.65f,0))).Size()>0;
+                OK &= IntroWindAt(FromUnity(FVector(-11.65f,.65f,0))).Size()<100;
+                OK &= !IsCartAligned() && WindBAt(FromUnity(FVector(RampX,.7f,1.f))).IsNearlyZero();
+                OK &= !WindBAt(FromUnity(FVector(3.f,.7f,EngineB.Z))).IsNearlyZero();
+                bCargoAccepted=true;
+                AirportPlayer->SetActorLocation(FromUnity(FVector(-11.65f,.95f,0)),false,nullptr,ETeleportType::TeleportPhysics);
+                ResetCrate(Crate,FVector(-11.65f,.64f,-1.4f));
+                UE_LOG(LogTemp,Display,TEXT("BETA_CHECK initial=%d"),OK);
+                Step=1; Age=0;
+            }
+            else if (Step==1 && Age>1.f)
+            {
+                FScreenshotRequest::RequestScreenshot(TEXT("BetaGentle.png"),false,false);
+                const float Drift=ToUnity(AirportPlayer->GetActorLocation()).Z;
+                OK &= Drift<-.1f && Drift>-1.5f && !AirportPlayer->IsRecovering();
+                OK &= ToUnity(Crate->GetActorLocation()).Z<-1.42f;
+                auto* Bomb=GetWorld()->SpawnActor<ABDBomb>(FromUnity(ControlA+FVector(.7f,0,0)),FRotator::ZeroRotator,Spawn());
+                Bomb->Explode();
+                OK &= !bEngineA && bHasShutdown;
+                UE_LOG(LogTemp,Display,TEXT("BETA_CHECK driftAndToggleOff=%d drift=%.2f crateZ=%.2f"),OK,Drift,ToUnity(Crate->GetActorLocation()).Z);
+                Step=2; Age=0;
+            }
+            else if (Step==2 && Age>.2f)
+            {
+                OK &= WindAAt(FromUnity(FVector(WindX,.7f,0))).IsNearlyZero();
+                auto* Bomb=GetWorld()->SpawnActor<ABDBomb>(FromUnity(ControlA+FVector(.7f,0,0)),FRotator::ZeroRotator,Spawn());
+                Bomb->Explode();
+                OK &= bEngineA;
+                bEngineA=false; bArrived=true;
+                auto* PushBomb=GetWorld()->SpawnActor<ABDBomb>(FromUnity(FVector(RampX,.4f,-6.7f)),FRotator::ZeroRotator,Spawn());
+                PushBomb->Explode();
+                AirportPlayer->SetActorLocation(FromUnity(FVector(2,.95f,-6.f)),false,nullptr,ETeleportType::TeleportPhysics);
+                UE_LOG(LogTemp,Display,TEXT("BETA_CHECK toggleOn=%d"),OK);
+                Step=3; Age=0;
+            }
+            else if (Step==3 && Age>4.5f)
+            {
+                const float CartZ=ToUnity(DeflectorCart->GetActorLocation()).Z;
+                OK &= CartZ>-5.35f && CartZ<=EngineB.Z+.05f;
+                ResetCrate(DeflectorCart,FVector(RampX,.6f,EngineB.Z-.8f));
+                OK &= IsCartAligned() && WindBAt(FromUnity(FVector(RampX,.7f,1.f))).Size()>1000;
+                UE_LOG(LogTemp,Display,TEXT("BETA_CHECK %s gentleDrift,bombToggle,defaultB,railBlast,tolerance cartZ=%.2f"),OK ? TEXT("PASS") : TEXT("FAIL"),CartZ);
+                FScreenshotRequest::RequestScreenshot(TEXT("BetaRails.png"),false,false);
+                Step=4; Age=0;
+            }
+            else if (Step==4 && Age>.5f) FPlatformMisc::RequestExitWithStatus(false,OK ? 0 : 1);
+        }),.1f,true);
+    }
+    // Exercise the normal exposure timer and player recovery in the packaged game.
+    int32 CameraCheck=-1;
+    if (FParse::Value(FCommandLine::Get(),TEXT("BDAirportCameraCheck="),CameraCheck))
+    {
+        FTimerHandle CameraCheckHandle;
+        GetWorldTimerManager().SetTimer(CameraCheckHandle,FTimerDelegate::CreateWeakLambda(this,
+            [this,CameraCheck,Age=0.f,Seen=false]() mutable
+        {
+            Age+=.05f;
+            if (Age<=.5f)
+            {
+                if (bCameraDetecting || bCameraSecondaryDetecting || AirportPlayer->IsRecovering())
+                {
+                    UE_LOG(LogTemp,Error,TEXT("CAMERA_CHECK FAIL safe spawn detected"));
+                    FPlatformMisc::RequestExitWithStatus(false,1);
+                }
+                return;
+            }
+            Seen |= CameraCheck==0 ? bCameraDetecting : bCameraSecondaryDetecting;
+            if (AirportPlayer->IsRecovering())
+            {
+                UE_LOG(LogTemp,Display,TEXT("CAMERA_CHECK %s camera=%d safeSpawn=1 detected=%d recovery=1"),
+                    Seen ? TEXT("PASS") : TEXT("FAIL"),CameraCheck,Seen);
+                FPlatformMisc::RequestExitWithStatus(false,Seen ? 0 : 1);
+                return;
+            }
+            FVector Target=(CameraCheck==0 ? CameraPosition+CameraDirection*3.f : CameraPositionSecondary+CameraDirectionSecondary*3.f);
+            Target.Y=.95f;
+            AirportPlayer->SetActorLocation(FromUnity(Target),false,nullptr,ETeleportType::TeleportPhysics);
+            AirportPlayer->GetCharacterMovement()->StopMovementImmediately();
+            if (Age>3.f)
+            {
+                UE_LOG(LogTemp,Error,TEXT("CAMERA_CHECK FAIL camera=%d detected=%d exposure=%.2f/%.2f"),
+                    CameraCheck,Seen,CameraExposure,CameraExposureSecondary);
+                FPlatformMisc::RequestExitWithStatus(false,1);
+            }
+        }),.05f,true);
+    }
+    // Opt-in packaged physics regression; deliberately does not use the scripted F8 tour.
+    if (FParse::Param(FCommandLine::Get(),TEXT("BDAirportRampCheck")))
+    {
+        float Offset=.6f;
+        FParse::Value(FCommandLine::Get(),TEXT("BDAirportRampOffset="),Offset);
+        bCargoAccepted=bArrived=bHasShutdown=bHasStartedB=true;
+        bEngineA=false; bEngineB=true; BInterruptedUntil=-100.f;
+        AirportPlayer->SetActorLocation(FromUnity(FVector(RampX+4,.95f,0)));
+        ResetCrate(DeflectorCart,FVector(RampX,.6f,EngineB.Z));
+        bool Continuous=true;
+        for (float X=RampX+.3f;X<EngineB.X;X+=.25f)
+            Continuous &= !WindBAt(FromUnity(FVector(X,.7f,EngineB.Z))).IsNearlyZero();
+        UE_LOG(LogTemp,Display,TEXT("AIRPORT_CHECK horizontalContinuity=%d offset=%.2f"),Continuous,Offset);
+        if (!Continuous) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+        ResetCrate(Crate,FVector(RampX+Offset,.64f,-1.2f));
+        Crate->SetActorRotation(FRotator(0,25,0),ETeleportType::TeleportPhysics);
+        UpdateFocusSections();
+        FTimerHandle CheckHandle;
+        GetWorldTimerManager().SetTimer(CheckHandle,FTimerDelegate::CreateWeakLambda(this,[this,Age=0.f,Reached=false]() mutable
+        {
+            Age+=.1f;
+            const FVector C=ToUnity(Crate->GetActorLocation());
+            if (!Reached && C.Z>PlaneZ-1.3f && C.Y>HoldHeight+.45f)
+            {
+                UE_LOG(LogTemp,Display,TEXT("AIRPORT_CHECK reached deck in %.1fs at %s"),Age,*C.ToString());
+                Reached=true;
+            }
+            else if (Age>=15.f)
+            {
+                UE_LOG(LogTemp,Error,TEXT("AIRPORT_CHECK FAIL crate stalled at %s"),*C.ToString());
+                FPlatformMisc::RequestExitWithStatus(false,1);
+            }
+        }),.1f,true);
+    }
+#endif
+>>>>>>> Stashed changes
 }
 bool ABDAlphaAirportGameMode::TryPossessPlayer()
 {
@@ -255,9 +417,35 @@ bool ABDAlphaAirportGameMode::CanRun() const
     if (const auto* Session=GetGameInstance<UBDAlphaSession>()) return Session->GetScreen()==EBDAlphaScreen::Playing;
     return true;
 }
+<<<<<<< Updated upstream
+=======
+void ABDAlphaAirportGameMode::ToggleAirportDemo()
+{
+    if (!bReady || bCompleted || UGameplayStatics::IsGamePaused(this)) return;
+    if (const auto* Session=GetGameInstance<UBDAlphaSession>())
+        if (Session->GetScreen()!=EBDAlphaScreen::Playing) return;
+    if (bAirportDemoActive)
+    {
+        bAirportDemoActive=false; UpdateFocusSections(); return;
+    }
+    if (auto* Session=GetGameInstance<UBDAlphaSession>()) Session->MarkPractice();
+    bAirportDemoActive=true; AirportDemoStage=0; AirportDemoElapsed=0.f; AirportCameraStage=0;
+    bCargoAccepted=bArrived=bHasShutdown=bHasStartedB=bHasGuidedCargo=false;
+    bEngineA=true; bEngineB=true; bHasStartedB=true; AInterruptedUntil=BInterruptedUntil=-100.f;
+    WindPinnedTime=0.f; CheckpointStage=0;
+    PlayerCheckpoint=FromUnity(PlayerStart); CargoCheckpoint=FromUnity(CargoStart);
+    AirportPlayer->SetActorLocation(FromUnity(PlayerStart),false,nullptr,ETeleportType::TeleportPhysics);
+    AirportPlayer->GetCharacterMovement()->StopMovementImmediately();
+    AirportPlayer->SetRespawnCheckpoint(PlayerCheckpoint+FVector(0,0,90.f*(GetPhysicsSettings().PlayerSize-1.f)));
+    ResetCrate(Crate,CargoStart);
+    ResetCrate(DeflectorCart,FVector(RampX,.6f,-5.55f));
+    UpdateFocusSections();
+}
+>>>>>>> Stashed changes
 
 void ABDAlphaAirportGameMode::BuildSecurity()
 {
+<<<<<<< Updated upstream
     Floor(TEXT("Security floor"),FVector(-3,0,-3),FVector2D(24,16),TEXT("Floor"));
     Floor(TEXT("Control floor"),FVector(-2,0,9),FVector2D(20,8),TEXT("Floor"));
     Wall(TEXT("Security west wall"),FVector(-15,1,1),FVector(.5f,2,24));
@@ -267,6 +455,18 @@ void ABDAlphaAirportGameMode::BuildSecurity()
     Wall(TEXT("Control partition west"),FVector(-5,1,5),FVector(14,2,.4f));
     Wall(TEXT("Control partition east"),FVector(7,1,5),FVector(2,2,.4f));
     for (float X:{2.2f,5.8f}) MarkHardWall(Box(TEXT("Control doorway"),FVector(X,.95f,5),FVector(.25f,1.9f,.4f),TEXT("Plate"),true));
+=======
+    const int32 FirstSectionActor=RoomActors.Num();
+    Floor(TEXT("Monitor room floor"),FVector(-22,0,0),FVector2D(16,8.4f),TEXT("AirportTeal"),true);
+    Wall(TEXT("Monitor west wall"),FVector(-30,1,0),FVector(.5f,2,8.4f));
+    Wall(TEXT("Monitor north wall"),FVector(-22,1,4.2f),FVector(16,2,.5f));
+    Wall(TEXT("Monitor south wall"),FVector(-22,1,-4.2f),FVector(16,2,.5f));
+    Wall(TEXT("Monitor exit wall north"),FVector(-14,1,3.55f),FVector(.5f,2,1.3f));
+    Wall(TEXT("Monitor exit wall south"),FVector(-14,1,-3.55f),FVector(.5f,2,1.3f));
+    Box(TEXT("Monitor threshold"),FVector(-13.7f,.02f,0),FVector(.9f,.04f,5.4f),TEXT("GoalOutline"));
+    Label(TEXT("WAIT FOR THE SWEEP"),FVector(-22,1.9f,3.8f),28);
+    Glyph(TEXT("Arrow"),FVector(-14.8f,.12f,0),.85f,TEXT("Light"));
+>>>>>>> Stashed changes
 
     Belt(FVector(-10,0,-7),FVector(-10,0,0),TEXT("AirportCream"),2.8f);
     Belt(FVector(-10,0,0),FVector(-12.8f,0,2.5f),TEXT("Plate"));
@@ -410,6 +610,7 @@ AActor* ABDAlphaAirportGameMode::Engine(const TCHAR* Name,const FVector& Outlet,
 
 void ABDAlphaAirportGameMode::BuildLoading()
 {
+<<<<<<< Updated upstream
     Floor(TEXT("Loading apron"),FVector(40,-.06f,0),FVector2D(19,16),TEXT("AirportTeal"));
     Floor(TEXT("Blast work ledge"),FVector(30,-.08f,2.6f),FVector2D(2,3),TEXT("AirportBlue"),false);
     Glyph(TEXT("Agent"),FVector(30,.14f,3.5f),.9f);
@@ -420,6 +621,38 @@ void ABDAlphaAirportGameMode::BuildLoading()
     Wall(TEXT("North curb right of turbine A"),FVector(36.9f,1.94f,8.1f),FVector(.9f,4,.3f));
     Wall(TEXT("Loading north wall"),FVector(45.4f,1.94f,8.1f),FVector(8.5f,4,.3f));
     Wall(TEXT("Loading east wall"),FVector(49.65f,1.94f,0),FVector(.3f,4,16.5f));
+=======
+    const int32 ShellFirst=RoomActors.Num();
+    Floor(TEXT("Continuous airport floor"),FVector(-1.75f,0,0),FVector2D(25.5f,16.4f),TEXT("AirportTeal"),true);
+    const int32 IntroFirst=RoomActors.Num();
+    RotorIntro=Engine(TEXT("Small practice turbine"),FVector(-11.65f,.72f,2.7f),FVector(0,0,-1));
+    const FVector IntroOrigin=FromUnity(FVector(-11.65f,.72f,2.7f));
+    for (int32 I=IntroFirst;I<RoomActors.Num();++I)
+    {
+        AActor* Part=RoomActors[I];
+        if (!Part || Part->GetAttachParentActor()) continue;
+        Part->SetActorLocation(IntroOrigin+(Part->GetActorLocation()-IntroOrigin)*.48f);
+        Part->SetActorScale3D(Part->GetActorScale3D()*.48f);
+    }
+    auto* IntroCasing=Box(TEXT("Practice engine solid casing"),FVector(-11.65f,.76f,3.49f),FVector(1.23f,1.52f,1.58f),TEXT("AirportGrey"),true);
+    IntroCasing->Tags.Add(TEXT("PracticeEngineCollision")); MarkHardWall(IntroCasing); IntroCasing->GetStaticMeshComponent()->SetVisibility(false);
+    Label(TEXT("GENTLE WIND"),FVector(-11.65f,.15f,3.5f),22);
+    for (int32 I=0;I<12;++I)
+        IntroWindArrows.Add(Glyph(TEXT("Arrow"),FVector(-11.65f,.14f,0),.38f,TEXT("AirportAirflow"),90));
+
+    Wall(TEXT("Engine hall south wall"),FVector(-1.75f,.675f,-8.2f),FVector(25.5f,1.35f,.3f));
+    Wall(TEXT("Engine hall north wall"),FVector(-1.75f,.675f,8.2f),FVector(25.5f,1.35f,.3f));
+    Wall(TEXT("Engine hall east wall"),FVector(11.f,.675f,0),FVector(.3f,1.35f,16.4f));
+    const int32 ShellEnd=RoomActors.Num();
+    for (int32 I=ShellFirst;I<ShellEnd;++I) LoadingShellActors.Add(RoomActors[I]);
+
+    const int32 AFirst=RoomActors.Num();
+    // The shared hollow nacelle already includes its recessed inlet and rotating fan.
+    Label(TEXT("ENGINE A"),EngineA+FVector(0,1.8f,0),42);
+    auto* ACasing=Box(TEXT("Engine A solid casing"),EngineA+FVector(0,0,1.66f),FVector(2.5f,2.76f,3.3f),TEXT("AirportGrey"),true);
+    MarkHardWall(ACasing); ACasing->GetStaticMeshComponent()->SetVisibility(false);
+    RotorA=Engine(TEXT("Engine A turbine"),EngineA,FVector(0,0,-1));
+>>>>>>> Stashed changes
     Box(TEXT("Turbine A control"),ControlA,FVector(.55f,1.3f,.75f),TEXT("Wall"),true);
     ConsoleALamp=Box(TEXT("Turbine A screen"),ControlA+FVector(0,.7f,0),FVector(.5f,.1f,.58f),TEXT("Plate"))->GetStaticMeshComponent();
     ConsoleAHint=Label(TEXT(""),ControlA+FVector(.1f,1.05f,-.85f),40);
@@ -435,6 +668,7 @@ void ABDAlphaAirportGameMode::BuildLoading()
     const FVector Cable[]={ControlB+FVector(0,.04f,0),FVector(48.1f,.14f,5.1f),FVector(48.1f,.14f,-.2f),FVector(46,.14f,-.2f)};
     for (int32 I=1;I<4;++I) Line(TEXT("B control cable"),Cable[I-1],Cable[I],.075f,TEXT("Landing"));
 
+<<<<<<< Updated upstream
     auto* BodyA=Box(TEXT("Turbine A solid casing"),EngineA+FVector(0,0,1.9f),FVector(2.7f,2.65f,3.6f),TEXT("AirportCream"),true);
     MarkHardWall(BodyA); BodyA->GetStaticMeshComponent()->SetVisibility(false);
     auto* BodyB=Box(TEXT("Turbine B solid casing"),FVector(46,1.25f,-.2f),FVector(2.8f,2.3f,2.5f),TEXT("AirportBlue"),true);
@@ -459,10 +693,59 @@ void ABDAlphaAirportGameMode::BuildLoading()
     auto* Ramp=Box(TEXT("Physical cargo loading ramp"),RampOrigin,FVector(1),TEXT("AirportCream"),true);
     Ramp->GetStaticMeshComponent()->SetStaticMesh(BDAirportMesh::Build(Ramp,RampVertices,RampTriangles,true));
     for (int32 S:{-1,1})
+=======
+    const int32 BFirst=RoomActors.Num();
+    const int32 BControlEnd=RoomActors.Num();
+    WindBCountdown=Label(TEXT(""),EngineB+FVector(-1.7f,1.8f,.9f),32);
+
+    auto* BodyB=Box(TEXT("Turbine B solid casing"),EngineB+FVector(1.75f,0,0),FVector(3.3f,2.f,2.15f),TEXT("AirportCream"),true);
+    MarkHardWall(BodyB); BodyB->GetStaticMeshComponent()->SetVisibility(false);
+    RotorB=Engine(TEXT("Engine B turbine"),EngineB,FVector(-1,0,0));
+    Label(TEXT("ENGINE B"),EngineB+FVector(1.75f,1.45f,-.65f),34);
+    const int32 BEnd=RoomActors.Num();
+
+    const int32 CartFirst=RoomActors.Num();
+    for (int32 Side:{-1,1})
+        Box(TEXT("Flush steel deflector rail"),FVector(RampX+Side*.66f,.045f,-4.51f),FVector(.09f,.07f,3.58f),TEXT("AirportPale"));
+    for (int32 I=0;I<9;++I)
+        Box(TEXT("Rail sleeper"),FVector(RampX,.025f,-6.2f+I*.42f),FVector(1.6f,.04f,.11f),TEXT("AirportGrey"));
+    Ring(TEXT("Deflector upper target"),FVector(RampX,.07f,EngineB.Z),.72f,TEXT("GoalOutline"),32);
+    Line(TEXT("Deflector travel arrow"),FVector(RampX,.12f,-5.9f),FVector(RampX,.12f,-4.0f),.10f,TEXT("GoalOutline"));
+    Glyph(TEXT("Bomb"),FVector(RampX,.15f,-6.95f),.62f);
+    const int32 CartEnd=RoomActors.Num();
+
+    const int32 DeliveryFirst=RoomActors.Num();
+    // Keep the ramp straight in screen space and connect it to a broad, level approach pad.
+    const float RampLaneX=RampX;
+    const FVector RampLow(RampLaneX,0.f,.65f);
+    const FVector RampHigh(RampLaneX,HoldHeight+.05f,PlaneZ-1.7f);
+    const FVector RampDelta=RampHigh-RampLow;
+    const float RampLength=RampDelta.Size();
+    const FVector PlanarDelta(RampDelta.X,0,RampDelta.Z);
+    const FVector RampSide(-PlanarDelta.Z,0,PlanarDelta.X);
+    const FVector RampSideNormal=RampSide.GetSafeNormal();
+    const FVector RampWorldAxis=FromUnity(RampDelta).GetSafeNormal();
+    const FVector RampWorldWidth=FromUnity(RampSideNormal).GetSafeNormal();
+    // A non-colliding color inset over the continuous floor: no step and no coplanar flicker.
+    Box(TEXT("Wide level blue staging pad"),FVector(RampLaneX,.008f,-.98f),FVector(5.8f,.012f,3.3f),TEXT("AirportBlue"));
+    // Convex wedge with a zero-height toe; a tilted box would leave a vertical lip.
+    const float HalfWidth=1.7f;
+    TArray<FVector> V;
+    for (float Y:{-.18f,0.f}) for (float Z:{RampLow.Z,RampHigh.Z}) for (float X:{RampX-HalfWidth,RampX+HalfWidth})
+        V.Add(FromUnity(FVector(X,Y<0 ? Y : (Z==RampLow.Z ? 0.f : RampHigh.Y),Z)));
+    // Omit the hidden crest face shared with the green deck to prevent coplanar flicker.
+    // Convex collision still uses all eight vertices, preserving the closed ramp hull.
+    const TArray<int32> T={0,1,2,1,3,2,4,6,5,5,6,7,0,4,1,1,4,5,0,2,4,2,6,4,1,5,3,3,5,7};
+    auto* RampSurface=Box(TEXT("Flush convex loading ramp"),FVector::ZeroVector,FVector(1),TEXT("AirportGrey"),true);
+    RampSurface->GetStaticMeshComponent()->SetStaticMesh(BDAirportMesh::Build(RampSurface,V,T,true));
+    const FRotator RampRotation=FRotationMatrix::MakeFromXY(RampWorldAxis,RampWorldWidth).Rotator();
+    for (int32 Side:{-1,1})
+>>>>>>> Stashed changes
     {
         auto* Rail=Box(TEXT("Ramp side rail"),FVector(RampX+S*1.96f,1.42f,6.4f),FVector(.22f,.65f,6.8f),TEXT("Plate"),true);
         Rail->SetActorRotation(FQuat(FVector::ForwardVector,-Angle));
     }
+<<<<<<< Updated upstream
     Box(TEXT("Ramp cargo staging"),FVector(RampX,-.037f,2.4f),FVector(2.6f,.025f,1.6f),TEXT("AirportBlue"));
     Glyph(TEXT("Crate"),FVector(RampX,.06f,2.4f),.9f);
     Floor(TEXT("Aircraft hold floor"),FVector(RampX,HoldHeight,11.5f),FVector2D(5.2f,4.4f),TEXT("AirportCream"),false);
@@ -485,6 +768,23 @@ void ABDAlphaAirportGameMode::BuildLoading()
     Glyph(TEXT("Check"),FVector(RampX,HoldHeight+.1f,12.5f),1.15f);
     WindACountdown=Label(TEXT(""),FVector(WindX,2,4.6f),35);
     WindBCountdown=Label(TEXT(""),FVector(42,2,-.2f),35);
+=======
+    for (int32 I=1;I<7;++I)
+    {
+        const FVector P=FMath::Lerp(RampLow,RampHigh,I/7.f)+FVector(0,.10f,0);
+        Line(TEXT("Ramp grip strip"),P-RampSideNormal*.88f,P+RampSideNormal*.88f,.045f,TEXT("AirportPale"));
+    }
+
+    // A single square green surface, flush with the ramp crest.
+    Box(TEXT("Green delivery square"),FVector(PlaneX,HoldHeight-.15f,PlaneZ),FVector(3.4f,.4f,3.4f),TEXT("Goal"),true);
+    const int32 DeliveryEnd=RoomActors.Num();
+
+    for (int32 I=AFirst;I<AActorEnd;++I) LoadingSectionActors.Add(RoomActors[I]);
+    for (int32 I=BFirst;I<DeliveryEnd;++I) LoadingLaterActors.Add(RoomActors[I]);
+    for (int32 I=BFirst;I<BControlEnd;++I) LoadingConsoleBActors.Add(RoomActors[I]);
+    for (int32 I=CartFirst;I<CartEnd;++I) LoadingCartActors.Add(RoomActors[I]);
+    for (int32 I=DeliveryFirst;I<DeliveryEnd;++I) LoadingDeliveryActors.Add(RoomActors[I]);
+>>>>>>> Stashed changes
 }
 
 void ABDAlphaAirportGameMode::BuildActors()
@@ -517,10 +817,18 @@ void ABDAlphaAirportGameMode::BuildActors()
     Identify(AirportPlayer,TEXT("Airport courier"));
     Goal=GetWorld()->SpawnActor<ABDGoal>(FromUnity(FVector(RampX,3.18f,11.4f)),FRotator::ZeroRotator,Spawn());
     Identify(Goal,TEXT("Aircraft cargo delivery goal"));
+<<<<<<< Updated upstream
     Goal->Extent=FVector(225,150,102);
     Goal->OnConstruction(Goal->GetActorTransform());
     Tint(Goal->Mesh,TEXT("Goal"));
     Ring(TEXT("Aircraft delivery symbol"),FVector(RampX,HoldHeight+.085f,11.4f),.65f,TEXT("GoalOutline"));
+=======
+    Goal->Extent=FVector(170,170,102);
+    Goal->OnConstruction(Goal->GetActorTransform());
+    Tint(Goal->Mesh,TEXT("Goal"));
+    Goal->Mesh->SetVisibility(false);
+    Goal->Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+>>>>>>> Stashed changes
     AirportPlayer->AddTickPrerequisiteActor(this);
     AirportPlayer->GetCharacterMovement()->AddTickPrerequisiteActor(this);
     for (ABDCrate* Body : {Crate.Get(),Counterweight.Get(),DeflectorCart.Get()}) Body->AddTickPrerequisiteActor(this);
@@ -756,7 +1064,16 @@ float ABDAlphaAirportGameMode::AReach() const { return bEngineA ? FMath::Clamp((
 float ABDAlphaAirportGameMode::BReach() const { return bEngineB ? FMath::Clamp((Now()-BInterruptedUntil)*RebuildSpeed,0.f,24.f) : 0.f; }
 float ABDAlphaAirportGameMode::GetWindAClearSeconds() const { return bEngineA ? FMath::Max(0.f,AInterruptedUntil-Now()) : 0.f; }
 float ABDAlphaAirportGameMode::GetWindBClearSeconds() const { return bEngineB ? FMath::Max(0.f,BInterruptedUntil-Now()) : 0.f; }
+<<<<<<< Updated upstream
 bool ABDAlphaAirportGameMode::IsCartAligned() const { return DeflectorCart && FMath::Abs(ToUnity(DeflectorCart->GetActorLocation()).X-RampX)<=1.f; }
+=======
+bool ABDAlphaAirportGameMode::IsCartAligned() const
+{
+    if (!DeflectorCart) return false;
+    const FVector C=ToUnity(DeflectorCart->GetActorLocation());
+    return FMath::Abs(C.X-RampX)<1.15f && C.Z>=EngineB.Z-.85f;
+}
+>>>>>>> Stashed changes
 FVector ABDAlphaAirportGameMode::ReflectionPoint() const
 {
     FVector Hit,Direction;
@@ -764,6 +1081,7 @@ FVector ABDAlphaAirportGameMode::ReflectionPoint() const
 }
 bool ABDAlphaAirportGameMode::TryGetDeflectedWind(FVector& Hit,FVector& Direction) const
 {
+<<<<<<< Updated upstream
     Hit=EngineB+FVector(-12,0,0); Direction=FVector::ZeroVector;
     if (!IsValid(DeflectorSurface) || !DeflectorCart || DeflectorCart->IsRecovering()) return false;
     // Raycast the actual transformed box, independently of its welded parent.
@@ -779,6 +1097,11 @@ bool ABDAlphaAirportGameMode::TryGetDeflectedWind(FVector& Hit,FVector& Directio
     if (!WindLineClear(EngineB,Hit+FVector(.06f,0,0))) return false;
     const FVector PlateNormal=T.TransformVectorNoScale(FVector::ForwardVector).GetSafeNormal();
     Direction=ToUnity(FVector(-100,0,0).MirrorByVector(PlateNormal)).GetSafeNormal();
+=======
+    if (!DeflectorCart) return false;
+    Hit=FVector(RampX,EngineB.Y,EngineB.Z);
+    Direction=FVector(0,0,1);
+>>>>>>> Stashed changes
     return true;
 }
 float ABDAlphaAirportGameMode::BHeight(float Z) const
@@ -789,6 +1112,12 @@ float ABDAlphaAirportGameMode::BHeight(float Z) const
 bool ABDAlphaAirportGameMode::WindLineClear(const FVector& Start,const FVector& End) const
 {
     return !TraceHardWall(FromUnity(Start),FromUnity(End));
+}
+FVector ABDAlphaAirportGameMode::IntroWindAt(const FVector& WorldPoint) const
+{
+    const FVector P=ToUnity(WorldPoint);
+    return FMath::Abs(P.X+11.65f)<.65f && P.Z<2.6f && P.Z>-7.9f && P.Y<2.f
+        ? FromUnity(FVector(0,0,-.65f)) : FVector::ZeroVector;
 }
 FVector ABDAlphaAirportGameMode::WindAAt(const FVector& WorldPoint) const
 {
@@ -807,6 +1136,7 @@ FVector ABDAlphaAirportGameMode::WindBAt(const FVector& WorldPoint) const
     {
         if (EngineB.X-P.X<=BReach() && WindLineClear(EngineB,FVector(P.X,EngineB.Y,P.Z))) return FromUnity(FVector(-12,0,0));
     }
+<<<<<<< Updated upstream
     if (!Reflected) return FVector::ZeroVector;
     const FVector Offset=P-Origin;
     const float Along=FVector::DotProduct(Offset,Flow),Lateral=FMath::Abs(FVector::DotProduct(Offset,FVector::CrossProduct(FVector(0,1,0),Flow)));
@@ -817,6 +1147,18 @@ FVector ABDAlphaAirportGameMode::WindBAt(const FVector& WorldPoint) const
     const float Relief=1-FMath::Clamp((P.Z-10.15f)/(11.2f-10.15f),0.f,1.f);
     const bool RampLane=FMath::Abs(ToUnity(DeflectorCart->GetActorLocation()).X-RampX)<1.8f;
     return FromUnity((Flow+FVector(0,RampLane ? .4f : 0,0))*(15.67f*Coverage*Relief));
+=======
+    const FVector D=P-Origin;
+    const float Along=D.Z;
+    const float Across=FMath::Abs(D.X);
+    if (Along<-.8f || Along>12.4f || Across>1.9f || P.Y<-.2f || P.Y>3.5f
+        || FVector::Dist(EngineB,Origin)+Along>BReach()) return FVector::ZeroVector;
+    if (!WindLineClear(Origin+FVector(0,0,.15f),P)) return FVector::ZeroVector;
+    // A faint local preview cannot lift cargo up the ramp. Full flow needs the upper rail zone.
+    if (!IsCartAligned()) return Along<2.2f ? FromUnity(FVector(0,0,1.2f)) : FVector::ZeroVector;
+    if (P.Z>PlaneZ-.85f && P.Y>HoldHeight+.35f) return FVector::ZeroVector;
+    return FromUnity(FVector(0,0,19.f));
+>>>>>>> Stashed changes
 }
 bool ABDAlphaAirportGameMode::BlastHitsBeam(const FVector& Blast,float Radius,const FVector& Start,const FVector& End,float Width) const
 {
@@ -831,8 +1173,116 @@ bool ABDAlphaAirportGameMode::BlastDrivesCart(const FVector& Blast,float Radius)
     if (!DeflectorCart || Blast.Z<-1.4f || Blast.Z>.65f || Blast.Y>1.6f) return false;
     const FVector Center=ToUnity(DeflectorCart->Mesh->GetCenterOfMass());
     const FVector Delta=Center-Blast;
+<<<<<<< Updated upstream
     return Delta.Size()<Radius-.05f && FMath::Abs(Delta.X)>.45f && FMath::Abs(Delta.X)>FMath::Abs(Delta.Z)
         && WindLineClear(Blast,Center);
+=======
+    return Delta.Size()<Radius+.55f && FMath::Abs(Delta.Z)>FMath::Abs(Delta.X) && WindLineClear(Blast,Center);
+}
+
+void ABDAlphaAirportGameMode::PlayAirportCue(const FVector& Position,float Frequency,float Duration,float Gain,bool bNoise)
+{
+    if (!GetWorld() || Duration<=0.f) return;
+    constexpr int32 SampleRate=24000;
+    const int32 Count=FMath::CeilToInt(SampleRate*Duration);
+    TArray<int16> Samples; Samples.SetNumUninitialized(Count);
+    for (int32 I=0;I<Count;++I)
+    {
+        const float T=float(I)/SampleRate;
+        const float Envelope=FMath::Min(T/.006f,1.f)*FMath::Clamp((Duration-T)/.025f,0.f,1.f);
+        const float Tone=FMath::Sin(2.f*PI*Frequency*T);
+        const float Grit=bNoise ? FMath::FRandRange(-1.f,1.f)*.48f : 0.f;
+        Samples[I]=int16(FMath::Clamp((Tone*.72f+Grit)*Envelope*Gain,-1.f,1.f)*32767.f);
+    }
+    USoundWaveProcedural* Sound=NewObject<USoundWaveProcedural>(this);
+    Sound->SetSampleRate(SampleRate); Sound->NumChannels=1; Sound->Duration=Duration;
+    Sound->SoundGroup=SOUNDGROUP_Effects; Sound->bLooping=false;
+    Sound->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),Samples.Num()*sizeof(int16));
+    FeedbackSounds.Add(Sound);
+    TWeakObjectPtr<UAudioComponent> Audio=UGameplayStatics::SpawnSoundAtLocation(this,Sound,Position,FRotator::ZeroRotator,1.f);
+    TWeakObjectPtr<USoundWaveProcedural> WeakSound=Sound;
+    FTimerHandle StopHandle;
+    GetWorldTimerManager().SetTimer(StopHandle,FTimerDelegate::CreateLambda([this,Audio,WeakSound]()
+    {
+        if (Audio.IsValid()) Audio->Stop();
+        FeedbackSounds.RemoveAll([&](const TObjectPtr<USoundWaveProcedural>& Item){return !Item || Item==WeakSound.Get();});
+    }),Duration+.08f,false);
+}
+
+void ABDAlphaAirportGameMode::AddBombScorch(const FVector& WorldPosition)
+{
+    FVector P=ToUnity(WorldPosition); P.Y=.035f;
+    auto* Mark=Shape(TEXT("Short blast scorch"),TEXT("Cylinder"),P,FVector(1.15f,.018f,.88f),TEXT("AirportTeal"));
+    Mark->SetActorScale3D(FVector(1.15f,.018f,.88f));
+    auto Marks=Ring(TEXT("Short blast crater rim"),P+FVector(0,.025f,0),.62f,TEXT("AirportGrey"),20);
+    TArray<TWeakObjectPtr<AActor>> WeakMarks; WeakMarks.Add(Mark);
+    for (AStaticMeshActor* Segment:Marks) WeakMarks.Add(Segment);
+    FTimerHandle FadeHandle;
+    GetWorldTimerManager().SetTimer(FadeHandle,FTimerDelegate::CreateLambda([this,WeakMarks]()
+    {
+        for (const auto& Weak:WeakMarks) if (Weak.IsValid()) Weak->Destroy();
+        RoomActors.RemoveAll([&](const TObjectPtr<AActor>& Item)
+        { return !Item || WeakMarks.Contains(TWeakObjectPtr<AActor>(Item.Get())); });
+    }),1.15f,false);
+}
+
+void ABDAlphaAirportGameMode::AddCargoDust()
+{
+    if (!Crate) return;
+    const FVector Velocity=Crate->Mesh->GetPhysicsLinearVelocity();
+    if (Velocity.Size2D()<100.f || Now()<NextDustPuff) return;
+    NextDustPuff=Now()+.14f;
+    const FVector Back=-Velocity.GetSafeNormal2D();
+    for (int32 I=0;I<2;++I)
+    {
+        const FVector World=Crate->GetActorLocation()+Back*(70.f+I*28.f)+FVector(0,0,-Crate->Mesh->Bounds.BoxExtent.Z+5.f);
+        const FVector P=ToUnity(World);
+        auto* Puff=Shape(TEXT("Cargo slide dust"),TEXT("Sphere"),P,FVector(.11f+I*.025f,.055f,.08f),TEXT("AirportCream"));
+        Puff->SetActorScale3D(FVector(.11f+I*.025f,.055f,.08f));
+        TWeakObjectPtr<AActor> WeakPuff=Puff;
+        FTimerHandle PuffHandle;
+        GetWorldTimerManager().SetTimer(PuffHandle,FTimerDelegate::CreateLambda([this,WeakPuff]()
+        {
+            if (WeakPuff.IsValid()) WeakPuff->Destroy();
+            RoomActors.RemoveAll([&](const TObjectPtr<AActor>& Item){return !Item || Item==WeakPuff.Get();});
+        }),.42f,false);
+    }
+}
+
+void ABDAlphaAirportGameMode::UpdateEdgeWarning()
+{
+    bEdgeWarning=false;
+    if (!AirportPlayer || AirportPlayer->IsRecovering() || !AirportPlayer->GetCharacterMovement()->IsMovingOnGround()) return;
+    const FVector Velocity=AirportPlayer->GetVelocity().GetSafeNormal2D();
+    if (Velocity.IsNearlyZero() || AirportPlayer->GetVelocity().Size2D()<60.f) return;
+    const FVector Start=AirportPlayer->GetActorLocation()+Velocity*95.f+FVector(0,0,45.f);
+    const FVector End=Start-FVector(0,0,165.f);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(AirportEdgeWarning),false,AirportPlayer);
+    FHitResult Hit;
+    if (GetWorld()->LineTraceSingleByChannel(Hit,Start,End,ECC_Visibility,Query)) return;
+    bEdgeWarning=true;
+    AirportPlayer->GetCharacterMovement()->StopMovementImmediately();
+    if (Now()<NextEdgeCue) return;
+    NextEdgeCue=Now()+.75f;
+    PlayAirportCue(AirportPlayer->GetActorLocation(),185.f,.11f,.16f);
+    if (APlayerController* PC=Cast<APlayerController>(AirportPlayer->GetController()))
+        PC->PlayDynamicForceFeedback(.13f,.13f,false,true,false,false,EDynamicForceFeedbackAction::Start);
+}
+
+void ABDAlphaAirportGameMode::UpdateFocusSections()
+{
+    const bool Demo=bAirportDemoActive;
+    const bool ShowMonitor=Demo ? AirportDemoStage==0 : !bCargoAccepted;
+    const bool ShowA=Demo ? AirportDemoStage==1 : bCargoAccepted;
+    const bool ShowB=Demo ? AirportDemoStage>=1 : (bArrived || bCargoAccepted);
+    for (AActor* A:MonitorSectionActors) if (IsValid(A)) A->SetActorHiddenInGame(false);
+    for (AActor* A:LoadingShellActors) if (IsValid(A)) A->SetActorHiddenInGame(false);
+    for (AActor* A:LoadingSectionActors) if (IsValid(A)) A->SetActorHiddenInGame(false);
+    for (AActor* A:LoadingLaterActors) if (IsValid(A)) A->SetActorHiddenInGame(false);
+    for (AActor* A:AirportGroundActors) if (IsValid(A)) A->SetActorHiddenInGame(false);
+    if (Crate) Crate->SetActorHiddenInGame(false);
+    if (DeflectorCart) DeflectorCart->SetActorHiddenInGame(false);
+>>>>>>> Stashed changes
 }
 void ABDAlphaAirportGameMode::OnBombExploded(ABDBomb* Bomb)
 {
@@ -840,6 +1290,14 @@ void ABDAlphaAirportGameMode::OnBombExploded(ABDBomb* Bomb)
     if (!CanRun() || !Bomb) return;
     const FVector Blast=ToUnity(Bomb->GetActorLocation());
     const float Radius=Bomb->GetExplosionProfile().BlastRadius;
+    if (FVector::Dist(Blast,ControlA)<=Radius+.35f && WindLineClear(Blast,ControlA))
+    {
+        bEngineA=!bEngineA;
+        if (!bEngineA) bHasShutdown=true;
+        AInterruptedUntil=-100.f;
+        ConsoleAFlashUntil=Now()+.3f;
+        PlayAirportCue(FromUnity(ControlA),bEngineA ? 440.f : 660.f,.18f,.2f);
+    }
     if (bEngineA)
     {
         const FVector Near(FMath::Clamp(Blast.X,double(AStart),double(AEnd)),FMath::Clamp(Blast.Y,-.1,3.4),FMath::Clamp(Blast.Z,-7.65,7.65));
@@ -866,6 +1324,7 @@ FVector ABDAlphaAirportGameMode::GetWindAControlPosition() const { return FromUn
 FVector ABDAlphaAirportGameMode::GetWindBControlPosition() const { return FromUnity(ControlB); }
 bool ABDAlphaAirportGameMode::PressEngineControl()
 {
+<<<<<<< Updated upstream
     if (!CanRun() || !bArrived || AirportPlayer->IsRecovering()) return false;
     const FVector P=ToUnity(AirportPlayer->GetActorLocation());
     if (P.X>36.75f && FVector::Dist(P,ControlA)<2.2f)
@@ -880,6 +1339,9 @@ bool ABDAlphaAirportGameMode::PressEngineControl()
         if (bEngineB) bHasStartedB=true;
         return true;
     }
+=======
+    // The A panel is bomb-operated; B runs automatically and has no control.
+>>>>>>> Stashed changes
     return false;
 }
 void ABDAlphaAirportGameMode::ApplyWind(ABDCrate* Box,const FVector& Acceleration)
@@ -892,6 +1354,7 @@ void ABDAlphaAirportGameMode::ApplyWind(ABDCrate* Box,const FVector& Acceleratio
 void ABDAlphaAirportGameMode::UpdateLoading(float DeltaSeconds)
 {
     const FVector P=ToUnity(AirportPlayer->GetActorLocation()),Cargo=ToUnity(Crate->GetActorLocation());
+<<<<<<< Updated upstream
     if (!bArrived && bCargoAccepted && Cargo.X>31.1f && P.X>30.6f && AirportPlayer->GetCharacterMovement()->IsMovingOnGround()) bArrived=true;
     if (bArrived) SetCargoCheckpoint(bHasShutdown ? FVector(RampX,.64f,2.4f) : FVector(32.2f,.64f,-2.2f));
     Tint(ConsoleALamp,bEngineA ? TEXT("Plate") : TEXT("GoalOutline"));
@@ -902,16 +1365,55 @@ void ABDAlphaAirportGameMode::UpdateLoading(float DeltaSeconds)
     { TArray<AActor*> Parts; Root->GetAttachedActors(Parts); for (AActor* Part:Parts) Part->SetActorHiddenInGame(!bVisible); };
     for (AActor* Icon:BLockSymbol) ShowGlyph(Icon,!bHasShutdown);
     for (AActor* Icon:BPowerSymbol) ShowGlyph(Icon,bHasShutdown);
+=======
+    if (!bCargoAccepted && P.X>-14.f && Cargo.X>-14.f) bCargoAccepted=true;
+    if (!bArrived && bCargoAccepted && bHasShutdown && P.X>WindX+2.f && Cargo.X>WindX+2.f) bArrived=true;
+    // The final checkpoint sits on the raised deck, above its 1.35 m surface.
+    if (bHasGuidedCargo) SetCargoCheckpoint(FVector(RampX,HoldHeight+.69f,5.f));
+    else if (bArrived && Cargo.X>RampX-1.5f && Cargo.Z>-5.f) SetCargoCheckpoint(FVector(RampX+2.5f,.64f,-4.5f));
+    Tint(ConsoleALamp,Now()<ConsoleAFlashUntil ? TEXT("Indicator") : bEngineA ? TEXT("Plate") : TEXT("GoalOutline"));
+    Tint(ConsoleBLamp,Now()<ConsoleBFlashUntil ? TEXT("Indicator")
+        : bHasShutdown ? (bEngineB ? TEXT("GoalOutline") : TEXT("Plate")) : TEXT("Wall"));
+    ConsoleAHint->SetText(FText::FromString(bCargoAccepted ? TEXT("BOMB") : TEXT("")));
+    auto ShowGlyph=[](AActor* Root,bool bVisible)
+    { TArray<AActor*> Parts; Root->GetAttachedActors(Parts); for (AActor* Part:Parts) Part->SetActorHiddenInGame(!bVisible); };
+    for (AActor* Icon:BLockSymbol) ShowGlyph(Icon,!bArrived);
+    for (AActor* Icon:BPowerSymbol) ShowGlyph(Icon,bArrived);
+    if (RotorIntro) RotorIntro->AddActorWorldRotation(FQuat(FVector::RightVector,FMath::DegreesToRadians(260*DeltaSeconds)));
+>>>>>>> Stashed changes
     if (AReach()>0) RotorA->AddActorWorldRotation(FQuat(FVector::RightVector,FMath::DegreesToRadians(650*DeltaSeconds)));
     if (BReach()>0) RotorB->AddActorWorldRotation(FQuat(FVector::ForwardVector,FMath::DegreesToRadians(650*DeltaSeconds)));
 
     if (!AirportPlayer->IsRecovering())
     {
         const FVector A=WindAAt(AirportPlayer->GetActorLocation()),B=WindBAt(AirportPlayer->GetActorLocation());
+<<<<<<< Updated upstream
         const FVector Drift=FVector(B.X,B.Y,0)*.4f;
         if (!Drift.IsNearlyZero()) AirportPlayer->AddActorWorldOffset(Drift*DeltaSeconds,true);
         const auto* Movement=Cast<UBDAirportMovement>(AirportPlayer->GetCharacterMovement());
         const float Speed=Movement ? Movement->ActualPlanarVelocity.Size() : AirportPlayer->GetVelocity().Size2D();
+=======
+        const FVector Gentle=IntroWindAt(AirportPlayer->GetActorLocation());
+        AirportPlayer->AddActorWorldOffset(Gentle*DeltaSeconds,true);
+        FVector Flow=FVector(A.X+B.X,A.Y+B.Y,0);
+        if (!Flow.IsNearlyZero())
+        {
+            // Active jets overpower walking input. The swept displacement gives an immediate
+            // readable shove while the movement velocity keeps the player from walking back in.
+            const bool WeakPreview=A.IsNearlyZero() && B.Size()<200.f;
+            Flow.Normalize();
+            if (WeakPreview) { AirportPlayer->AddActorWorldOffset(Flow*(45.f*DeltaSeconds),true); }
+            else
+            {
+            UCharacterMovementComponent* Movement=AirportPlayer->GetCharacterMovement();
+            const float VerticalSpeed=Movement->Velocity.Z;
+            Movement->Velocity=Flow*620.f+FVector(0,0,VerticalSpeed);
+            AirportPlayer->AddActorWorldOffset(Flow*(360.f*DeltaSeconds),true);
+            }
+        }
+        const auto* AirportMovement=Cast<UBDAirportMovement>(AirportPlayer->GetCharacterMovement());
+        const float Speed=AirportMovement ? AirportMovement->ActualPlanarVelocity.Size() : AirportPlayer->GetVelocity().Size2D();
+>>>>>>> Stashed changes
         WindPinnedTime=!A.IsNearlyZero() && Speed<80 ? WindPinnedTime+DeltaSeconds : 0;
         if (!A.IsNearlyZero() && (ToUnity(AirportPlayer->GetActorLocation()).Z<-6.65f || WindPinnedTime>.5f))
         { WindPinnedTime=0; RecoverPlayer(); }
@@ -919,8 +1421,29 @@ void ABDAlphaAirportGameMode::UpdateLoading(float DeltaSeconds)
     if (BeltSegment<0)
     {
         const FVector A=WindAAt(Crate->GetActorLocation()),B=WindBAt(Crate->GetActorLocation());
+<<<<<<< Updated upstream
         ApplyWind(Crate,A*1.12f+B);
         if (!B.IsNearlyZero() && bHasShutdown && bHasStartedB && B.Y<0 && Cargo.Z>RampStart-.8f) bHasGuidedCargo=true;
+=======
+        ApplyWind(Crate,A*1.12f+B+IntroWindAt(Crate->GetActorLocation())*2.2f);
+        if (Cargo.Z>PlaneZ-.85f && Cargo.Y>HoldHeight+.35f && FMath::Abs(Cargo.X-PlaneX)<1.7f)
+        {
+            const FVector V=Crate->Mesh->GetPhysicsLinearVelocity();
+            ApplyWind(Crate,FVector(-V.X,-V.Y,0)*6.f);
+            if (bHasShutdown && bHasStartedB) bHasGuidedCargo=true;
+        }
+        if (!B.IsNearlyZero() && bHasShutdown && bHasStartedB && B.Y<0 && Cargo.X>RampX-1.8f && Cargo.X<RampX+1.8f && Cargo.Z>PlaneZ-1.2f) bHasGuidedCargo=true;
+        if (bHasGuidedCargo) SetCargoCheckpoint(FVector(RampX,HoldHeight+.69f,5.f));
+    }
+    // Low-profile rails guide the cart without blocking bombs or walking paths.
+    FVector CartP=ToUnity(DeflectorCart->GetActorLocation());
+    const float ClampedZ=FMath::Clamp(CartP.Z,-5.55, double(EngineB.Z));
+    if (!FMath::IsNearlyEqual(CartP.Z,ClampedZ,.01))
+    {
+        CartP.Z=ClampedZ;
+        DeflectorCart->SetActorLocation(FromUnity(CartP),false,nullptr,ETeleportType::TeleportPhysics);
+        DeflectorCart->Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
+>>>>>>> Stashed changes
     }
     // Reassert only this prop's rail constraint after live crate settings change.
     auto& Body=DeflectorCart->Mesh->BodyInstance;
@@ -971,6 +1494,7 @@ void ABDAlphaAirportGameMode::RecoverPlayer()
 }
 void ABDAlphaAirportGameMode::UpdateCheckpoints()
 {
+<<<<<<< Updated upstream
     if (IsWeightOnPlate() && !bXrayPowered) AdvancePlayerCheckpoint(1,FVector(4,.95f,3.5f));
     if (bCargoAccepted) AdvancePlayerCheckpoint(2,FVector(9,.95f,-3.2f));
     const FVector P=ToUnity(AirportPlayer->GetActorLocation());
@@ -980,6 +1504,13 @@ void ABDAlphaAirportGameMode::UpdateCheckpoints()
     if (bArrived && bHasShutdown) AdvancePlayerCheckpoint(4,FVector(37.2f,.95f,-3.8f));
     // Camera alarms use a one-time safe destination. Restore the persistent
     // checkpoint only after that recovery has finished.
+=======
+    if (bCargoAccepted) AdvancePlayerCheckpoint(1,FVector(WindX-2.8f,.95f,0));
+    if (bArrived) AdvancePlayerCheckpoint(2,FVector(RampX+2.5f,.95f,-5.2f));
+    if (bArrived && bHasStartedB) AdvancePlayerCheckpoint(3,ControlB+FVector(0,.15f,-1.2f));
+    if (bArrived && bHasStartedB && IsCartAligned()) AdvancePlayerCheckpoint(4,FVector(RampX+1.65f,.95f,-5.25f));
+    if (bHasGuidedCargo) AdvancePlayerCheckpoint(5,FVector(PlaneX,HoldHeight+1.f,5.8f));
+>>>>>>> Stashed changes
     if (!AirportPlayer->IsRecovering()) AirportPlayer->SetRespawnCheckpoint(PlayerCheckpoint+FVector(0,0,90.f*(GetPhysicsSettings().PlayerSize-1.f)));
     const auto* Movement=Cast<UBDCharacterMovement>(AirportPlayer->GetCharacterMovement());
     if (bDockBlastFlight && (Now()-DockFlightBegan>4 || AirportPlayer->IsRecovering() || (Now()-DockFlightBegan>.6f && Grounded && (!Movement || !Movement->IsBlastLocked()))))
@@ -992,7 +1523,13 @@ void ABDAlphaAirportGameMode::UpdateCheckpoints()
 void ABDAlphaAirportGameMode::UpdateWindVisuals(float DeltaSeconds)
 {
     const float Time=Now();
+<<<<<<< Updated upstream
     for (int32 I=0;I<WindTrailsA.Num();++I)
+=======
+    for (int32 I=0;I<IntroWindArrows.Num();++I)
+        IntroWindArrows[I]->SetActorLocation(FromUnity(FVector(-11.65f,.14f,2.6f-FMath::Frac(Time*.085f+I/12.f)*10.5f)));
+    for (int32 I=0;I<WindArrowsA.Num();++I)
+>>>>>>> Stashed changes
     {
         const float X=FMath::Lerp(AStart+.2f,AEnd-.2f,(I%6)/5.f);
         const float Phase=FMath::Frac(Time*1.7f+I*.153f);
@@ -1022,6 +1559,7 @@ void ABDAlphaAirportGameMode::UpdateWindVisuals(float DeltaSeconds)
         }
         else
         {
+<<<<<<< Updated upstream
             const float Along=FMath::Lerp(.9f,11.7f,Phase),Offset=((I%5)-2)*.36f;
             Head=Reflection+Side*Offset+Flow*Along; Head.Y=BHeight(Head.Z);
             Tail=Reflection+Side*Offset+Flow*FMath::Max(.85f,Along-.6f); Tail.Y=BHeight(Tail.Z);
@@ -1045,6 +1583,23 @@ void ABDAlphaAirportGameMode::UpdateWindVisuals(float DeltaSeconds)
         Tint(WindRibbon[I]->GetStaticMeshComponent(),IsCartAligned() ? TEXT("GoalOutline") : TEXT("Plate"));
         PlaceLine(WindRibbon[I],Previous,Next,.07f);
         Previous=Next;
+=======
+            const int32 LocalIndex=I-BHorizontalCount;
+            const int32 Strand=LocalIndex/10, ArrowInStrand=LocalIndex%10;
+            const float Phase=FMath::Frac(Time*.28f+float(ArrowInStrand)/10.f+Strand*.31f);
+            const float X=RampX+(Strand-1)*.44f;
+            const float Z=EngineB.Z+.35f+Phase*(IsCartAligned() ? PlaneZ+1.1f-EngineB.Z : 1.7f);
+            P=FVector(X,.4f,Z);
+        }
+        const bool bPowered=bEngineB && GetWindBClearSeconds()<=0.f;
+        const bool SparsePreview=I<BHorizontalCount || IsCartAligned() || ((I-BHorizontalCount)%10==0 || (I-BHorizontalCount)%10==5);
+        const bool bFlowing=bPowered && SparsePreview && (I<BHorizontalCount || !WindBAt(FromUnity(P)).IsNearlyZero());
+        WindArrowsB[I]->SetActorScale3D(FVector(I>=BHorizontalCount && !IsCartAligned() ? .5f : 1.f));
+        WindArrowsB[I]->SetActorLocation(FromUnity(P));
+        WindArrowsB[I]->SetActorHiddenInGame(!bFlowing);
+        TArray<AActor*> Strokes; WindArrowsB[I]->GetAttachedActors(Strokes);
+        for (AActor* Stroke:Strokes) if (IsValid(Stroke)) Stroke->SetActorHiddenInGame(!bFlowing);
+>>>>>>> Stashed changes
     }
     const bool Highlight=GetWindAClearSeconds()>0 || (bArrived && !bEngineA);
     const float CrossingZ=GetWindAClearSeconds()>0 ? AGapCenter.Z : 4.6f;
@@ -1080,6 +1635,7 @@ void ABDAlphaAirportGameMode::UpdateCamera(float DeltaSeconds)
         Center=!bHasShutdown ? FVector(35.8f,0,3.2f) : !bEngineB && !bHasGuidedCargo ? FVector(38.6f,0,4) : FVector(41,0,4.8f);
         HalfHeight=!bHasShutdown ? 10.3f : 10.7f;
     }
+<<<<<<< Updated upstream
     else if (X>10.4f) { Center=FVector(22.5f,0,0); HalfHeight=12.8f; }
     CameraCenter=FMath::VInterpTo(CameraCenter,Center,DeltaSeconds,2.8f);
     CameraHalfHeight=FMath::FInterpTo(CameraHalfHeight,HalfHeight,DeltaSeconds,2.5f);
@@ -1092,6 +1648,38 @@ FString ABDAlphaAirportGameMode::GetStageStatus() const
             bEngineB ? (GetWindBClearSeconds()>0 ? TEXT("CLEAR") : TEXT("ON")) : bHasShutdown ? TEXT("OFF") : TEXT("LOCKED"));
     if (bCargoAccepted) return TEXT("02  /  CARGO SHUTTLE");
     return FString::Printf(TEXT("01  /  X-RAY %s  /  Q"),bXrayPowered ? TEXT("ON") : TEXT("OFF"));
+=======
+    static const FVector Centers[]={FVector(-22,0,0),FVector(-7.4f,0,0),FVector(3.f,0,0),FVector(-1.f,0,0),FVector(-.8f,0,4.f)};
+    static const float Heights[]={5.7f,9.6f,8.5f,8.5f,10.5f};
+    const int32 Stage=FMath::Clamp(bAirportDemoActive ? AirportDemoStage : AirportCameraStage,0,4);
+    const bool IntroFocus=!bAirportDemoActive && Stage==1 && P.X<-10.25f;
+    CameraCenter=FMath::VInterpTo(CameraCenter,IntroFocus ? FVector(-11.65f,0,0) : Centers[Stage],DeltaSeconds,2.8f);
+    CameraHalfHeight=FMath::FInterpTo(CameraHalfHeight,IntroFocus ? 4.6f : Heights[Stage],DeltaSeconds,2.5f);
+    PC->FollowPlaygroundView(FromUnity(CameraCenter),CameraHalfHeight*200.f,CameraHalfHeight*200.f);
+}
+FString ABDAlphaAirportGameMode::GetStageStatus() const
+{
+    if (!bCargoAccepted) return TEXT("01  /  CAMERA BLINDSPOTS");
+    if (!bArrived) return FString::Printf(TEXT("02  /  ENGINE A %s"),bEngineA ? (GetWindAClearSeconds()>0 ? TEXT("CLEAR") : TEXT("ON")) : TEXT("OFF"));
+    return FString::Printf(TEXT("03  /  A %s  |  B %s"),bEngineA ? TEXT("ON") : TEXT("OFF"),bEngineB ? (GetWindBClearSeconds()>0 ? TEXT("CLEAR") : TEXT("ON")) : TEXT("OFF"));
+}
+FString ABDAlphaAirportGameMode::GetAirportObjective() const
+{
+    if (bAirportDemoActive)
+    {
+        static const TCHAR* Demo[]={TEXT("Slip past the cameras"),TEXT("Clear A and reach its switch"),TEXT("Move into the B engine bay"),TEXT("Blast the deflector up the rails"),TEXT("Ride the wind to the aircraft")};
+        const int32 I=FMath::Clamp(AirportDemoStage,0,4);
+        return FString::Printf(TEXT("AUTO CLEAR %d/5: %s. F8 stops."),I+1,Demo[I]);
+    }
+    if (bEdgeWarning) return TEXT("Edge ahead. Stop and find the marked safe route.");
+    if (!bCargoAccepted) return TEXT("Wait for both cameras to turn away, then guide the crate through the exit.");
+    if (AirportPlayer && ToUnity(AirportPlayer->GetActorLocation()).X<-10.4f) return TEXT("Cross the gentle breeze with your crate. You can walk through this small jet.");
+    if (!bHasShutdown) return TEXT("Blast a gap in the strong wind, then bomb the A panel across it.");
+    if (!bArrived) return TEXT("Lead the crate and yourself past the A engine to reveal the next bay.");
+    if (!IsCartAligned()) return TEXT("B is running. Bomb the trolley up the rails to strengthen the upward airflow.");
+    if (!bHasGuidedCargo) return TEXT("The redirected airflow will lift the crate toward the aircraft.");
+    return TEXT("Delivery in progress. Let the crate settle in the aircraft hold.");
+>>>>>>> Stashed changes
 }
 void ABDAlphaAirportGameMode::Tick(float DeltaSeconds)
 {

@@ -15,7 +15,31 @@ class BLASTDELIVERY568_API UBDAlphaSession : public UGameInstance
     GENERATED_BODY()
 public:
     virtual void Init() override;
+<<<<<<< Updated upstream
     static constexpr int32 LevelCount = 5;
+=======
+    static constexpr int32 FirstPracticeLevelIndex = 1;
+    static constexpr int32 PracticeLevelCount = 3;
+    static constexpr int32 ShortTossLevelIndex = 1;
+    static constexpr int32 LongTossLevelIndex = 2;
+    static constexpr int32 TimingLevelIndex = 3;
+    static constexpr int32 CliffLevelIndex = 4;
+    static constexpr int32 SpikeLevelIndex = 5;
+    static constexpr int32 PlaygroundLevelIndex = 6;
+    static constexpr int32 FirstMirrorLevelIndex = 7;
+    static constexpr int32 MirrorLevelCount = 1;
+    static constexpr int32 AirportLevelIndex = 8;
+    static constexpr int32 JungleLevelIndex = 9;
+    static constexpr int32 LevelCount = 10;
+    static bool IsPracticeLevelIndex(int32 Index)
+    {
+        return Index >= FirstPracticeLevelIndex && Index < FirstPracticeLevelIndex + PracticeLevelCount;
+    }
+    static bool IsMirrorLevelIndex(int32 Index)
+    {
+        return Index >= FirstMirrorLevelIndex && Index < FirstMirrorLevelIndex + MirrorLevelCount;
+    }
+>>>>>>> Stashed changes
     static FString LevelTitle(int32 Index);
     int32 GetCurrentLevelIndex() const { return CurrentLevelIndex; }
     bool IsTutorial() const { return CurrentLevelIndex == 0; }

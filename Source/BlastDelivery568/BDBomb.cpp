@@ -340,7 +340,12 @@ void ABDBomb::Release(bool bThrow, bool bNotifyAction)
 bool ABDBomb::TryPickup(ABDCharacter* Character)
 {
     auto* Mode = GetWorld()->GetAuthGameMode<ABDGameMode>();
+<<<<<<< Updated upstream
     if (!IsValid(Character) || Character->IsRecovering() || IsHeld() || IsBeingEaten() || bExploded || (!bBanana && RemainingFuse<=0.f)
+=======
+    // Only the keeper's dedicated PickUpBanana path may carry level fruit.
+    if (bBanana || !IsValid(Character) || Character->IsRecovering() || IsHeld() || IsBeingEaten() || bExploded || (HasTimedFuse() && RemainingFuse<=0.f)
+>>>>>>> Stashed changes
         || !Mode || !Mode->IsGameplayInputAllowed()) return false;
     if (FVector::Dist(GetActorLocation(),Character->GetActorLocation()) > Mode->GetPhysicsSettings().PickupRadius*100.f
         || !Mode->HasBlastLineOfSight(Character->GetActorLocation(),this,Character)) return false;

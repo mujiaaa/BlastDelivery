@@ -117,7 +117,14 @@ struct FFixture
     }
     void CheckLevelSymbols()
     {
+<<<<<<< Updated upstream
         const TCHAR* Names[] = {TEXT("Controls"), TEXT("CrateGoal"), TEXT("Mirror"), TEXT("Airport"), TEXT("Jungle")};
+=======
+        const TCHAR* Names[] = {TEXT("Controls"), TEXT("ShortToss"), TEXT("LongToss"), TEXT("Timing"),
+            TEXT("Cliff"), TEXT("Spikes"), TEXT("CrateGoal"), TEXT("MirrorCombo"),
+            TEXT("Airport"), TEXT("Jungle")};
+        static_assert(UE_ARRAY_COUNT(Names)==UBDAlphaSession::LevelCount);
+>>>>>>> Stashed changes
         TArray<TArray<FColor>> Images;
         const auto R = Root();
         if (!Check(R.IsValid(), TEXT("Level symbols have a visible UI root"))) return;
@@ -401,14 +408,32 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(X.Session->GetScreen() == EBDAlphaScreen::LevelSelect, TEXT("Start button opens level selection"));
         return true;
     });
+<<<<<<< Updated upstream
     Step(TEXT("Five level cards and Back are clickable"), {}, [](FFixture& X)
+=======
+    Step(TEXT("Ten level cards and Back are clickable"), {}, [](FFixture& X)
+>>>>>>> Stashed changes
     {
         if (!X.After()) return false;
         X.Check(X.Widget(TEXT("SButton"), TEXT("TUTORIAL")).IsValid(), TEXT("Tutorial card exists"));
         for (int32 I = 0; I < UBDAlphaSession::LevelCount; ++I)
             X.Check(X.Widget(TEXT("SButton"), *UBDAlphaSession::LevelTitle(I).ToUpper()).IsValid(), TEXT("Every catalog card exists"));
         X.CheckLevelSymbols();
+<<<<<<< Updated upstream
         X.Bounds(); X.Shot(TEXT("02-level-select.png")); X.Click(TEXT("Back"));
+=======
+        X.Bounds(); X.Shot(TEXT("02-level-select.png")); X.Resize(1024,640);
+        return true;
+    });
+    Step(TEXT("Ten level cards fit a smaller viewport"), {}, [](FFixture& X)
+    {
+        if (!X.After(.6)) return false;
+        for (int32 I = 0; I < UBDAlphaSession::LevelCount; ++I)
+            X.Check(X.Widget(TEXT("SButton"), *UBDAlphaSession::LevelTitle(I).ToUpper()).IsValid(),
+                TEXT("All ten cards remain available at the smaller resolution"));
+        X.Bounds(); X.Shot(TEXT("02-level-select-compact.png")); X.Click(TEXT("Back"));
+        X.Resize(1280,720);
+>>>>>>> Stashed changes
         X.Check(X.Session->GetScreen() == EBDAlphaScreen::MainMenu, TEXT("Back returns to main menu"));
         return true;
     });
@@ -761,7 +786,7 @@ bool FBDAlphaMenuFlowTest::RunTest(const FString& Parameters)
         X.Check(X.Mode->BombsUsed == 0, TEXT("Replay resets usage"));
         X.Mode->bCompleted = true; return true;
     });
-    for (int32 Index = 2; Index < UBDAlphaSession::LevelCount; ++Index)
+    for (int32 Index = UBDAlphaSession::PlaygroundLevelIndex + 1; Index < UBDAlphaSession::LevelCount; ++Index)
     {
         Step(TEXT("Result Next level advances through the catalog"), {}, [](FFixture& X)
         {

@@ -151,7 +151,11 @@ private:
     FLinearColor Color = Cream;
 };
 
+<<<<<<< Updated upstream
 enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle };
+=======
+enum class EAlphaSymbol : uint8 { Bomb, Controls, CrateGoal, Mirror, Airport, Jungle, Camera, Smoke, Scanner, Shuttle, MirrorRelay, MirrorCombo, Cliff, Spikes, ShortToss, LongToss, Timing };
+>>>>>>> Stashed changes
 
 // Native vector strokes keep icons legible at every window scale and do not rely
 // on an installed symbol font. Each level has its own recognizable silhouette.
@@ -208,6 +212,37 @@ struct FAlphaIconPaint
     {
         switch (Symbol)
         {
+        case EAlphaSymbol::ShortToss:
+            Ring({24,55},10,Main,4);
+            Path({{26,45},{28,37},{35,34}},Main,3);
+            Path({{40,49},{49,44},{58,46},{65,55}},Accent,4);
+            Path({{56,54},{65,55},{65,46}},Accent,3);
+            Path({{12,79},{88,79}},Main,3);
+            Path({{72,76},{72,60},{88,60},{88,76}},Main,3); break;
+        case EAlphaSymbol::LongToss:
+            Ring({17,69},8,Main,4);
+            Path({{21,54},{30,31},{45,18},{60,17},{74,31},{85,55}},Accent,4);
+            Path({{75,50},{85,55},{87,43}},Accent,3);
+            Path({{9,84},{93,84}},Main,3);
+            Path({{75,78},{75,64},{91,64},{91,78}},Main,3); break;
+        case EAlphaSymbol::Timing:
+            Path({{39,26},{61,26},{61,73},{39,73},{39,26}},Main,4);
+            Path({{44,35},{56,46},{44,57},{56,68}},Main,3);
+            Path({{6,48},{29,48},{21,40}},Accent,4);
+            Path({{29,48},{21,56}},Accent,4);
+            Path({{94,48},{71,48},{79,40}},Accent,4);
+            Path({{71,48},{79,56}},Accent,4); break;
+        case EAlphaSymbol::Cliff:
+            Path({{7,83},{7,64},{29,64},{29,83}},Main);
+            Path({{64,83},{64,50},{89,50},{89,83}},Main);
+            Path({{22,49},{30,28},{46,17},{63,19},{75,32}},Accent,3);
+            Path({{64,29},{75,32},{76,21}},Accent,3);
+            Ring({19,43},7,Main,3); break;
+        case EAlphaSymbol::Spikes:
+            Path({{8,76},{21,42},{34,76},{47,42},{60,76},{73,42},{86,76},{8,76}},Main,3);
+            Path({{11,27},{83,27}},Accent,3);
+            Path({{75,19},{83,27},{75,35}},Accent,3);
+            Ring({20,15},6,Accent,3); break;
         case EAlphaSymbol::Bomb:
             Ring({46, 57}, 27, Main, 5); Path({{39, 30}, {40, 23}, {51, 23}, {53, 30}}, Main);
             Path({{46, 23}, {49, 13}, {61, 10}, {68, 16}}, Main);
@@ -269,7 +304,11 @@ public:
     {
         Symbol = Args._Symbol; Dark = Args._Dark;
         static const TCHAR* Names[] = {TEXT("Bomb"), TEXT("Controls"), TEXT("CrateGoal"), TEXT("Mirror"), TEXT("Airport"),
+<<<<<<< Updated upstream
             TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle")};
+=======
+            TEXT("Jungle"), TEXT("Camera"), TEXT("Smoke"), TEXT("Scanner"), TEXT("Shuttle"), TEXT("MirrorRelay"), TEXT("MirrorCombo"), TEXT("Cliff"), TEXT("Spikes"), TEXT("ShortToss"), TEXT("LongToss"), TEXT("Timing")};
+>>>>>>> Stashed changes
         SetTag(FName(*FString::Printf(TEXT("AlphaSymbol.%s"), Names[uint8(Symbol)])));
         SetVisibility(EVisibility::HitTestInvisible);
     }
@@ -577,8 +616,15 @@ private:
     TSharedRef<SWidget> LevelCard(int32 Index)
     {
         const auto Weak = Session;
+<<<<<<< Updated upstream
         static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::CrateGoal, EAlphaSymbol::Mirror,
             EAlphaSymbol::Airport, EAlphaSymbol::Jungle};
+=======
+        static const EAlphaSymbol Symbols[] = {EAlphaSymbol::Controls, EAlphaSymbol::ShortToss, EAlphaSymbol::LongToss, EAlphaSymbol::Timing,
+            EAlphaSymbol::Cliff, EAlphaSymbol::Spikes, EAlphaSymbol::CrateGoal,
+            EAlphaSymbol::MirrorCombo, EAlphaSymbol::Airport, EAlphaSymbol::Jungle};
+        static_assert(UE_ARRAY_COUNT(Symbols)==UBDAlphaSession::LevelCount);
+>>>>>>> Stashed changes
         auto Card = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible)
             + SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Top)
                 [SNew(SBox).HeightOverride(7)
@@ -595,16 +641,25 @@ private:
         {
             if (auto* S = Weak.Get()) S->StartLevel(Index);
             return FReply::Handled();
-        })[Sized(Card, 256, 196)];
+        })[Sized(Card, 216, 196)];
         if (!FirstFocus.IsValid()) FirstFocus = B->FocusTarget();
-        return SNew(SBox).WidthOverride(280)[B];
+        return SNew(SBox).WidthOverride(240)[B];
     }
 
     TSharedRef<SWidget> Levels()
     {
         auto PageBody = Page(TEXT("CHOOSE A LEVEL"));
         const float Top = FMath::Max(280.f, float(DesignSize.Y / 2 - 170));
+<<<<<<< Updated upstream
         for (int32 Row = 0; Row < 2; ++Row)
+=======
+        // The design canvas is at least 1440 units wide and scales uniformly at
+        // small resolutions. Five compact cards plus gaps fit the minimum
+        // canvas, keeping all ten levels and Back visible in two rows.
+        constexpr int32 Columns = 5;
+        constexpr int32 Rows = (UBDAlphaSession::LevelCount + Columns - 1) / Columns;
+        for (int32 Row = 0; Row < Rows; ++Row)
+>>>>>>> Stashed changes
         {
             auto Cards = SNew(SHorizontalBox);
             for (int32 Index = Row * 3; Index < FMath::Min((Row + 1) * 3, UBDAlphaSession::LevelCount); ++Index)

@@ -146,7 +146,15 @@ ABDBomb* ABDGameMode::FindNearbyBomb(ABDCharacter* Player) const
     float Best=PhysicsSettings.PickupRadius*100.f;
     for (TActorIterator<ABDBomb> It(GetWorld()); It; ++It)
     {
+<<<<<<< Updated upstream
         if (It->IsHeld() || It->IsBeingEaten() || It->IsActorBeingDestroyed()) continue;
+=======
+        // Fruit shares the bomb actor for its rolling body, but is never player equipment.
+        if (It->IsBanana() || It->IsHeld() || It->IsBeingEaten() || It->IsActorBeingDestroyed()) continue;
+        // Selecting Impact/C4 beside a timed bomb must draw the selected tool,
+        // enabling players to deliberately launch the grounded timed bomb.
+        if (It->GetBombType()!=GetSelectedBombType(Player)) continue;
+>>>>>>> Stashed changes
         const float Distance=FVector::Dist(Player->GetActorLocation(),It->GetActorLocation());
         if (Distance <= Best && HasBlastLineOfSight(Player->GetActorLocation(),*It,Player))
         { Closest=*It; Best=Distance; }
@@ -190,7 +198,37 @@ void ABDGameMode::ExplodeAt(const FVector& Position, ABDCharacter* Holder, AActo
         Applied.Add(Body);
         const float Strength = Profile.BlastImpulse*100.f * BlastFalloff(FVector::Dist(Position, Body->GetComponentLocation()), Radius);
         if (Strength <= 0.f || !HasBlastLineOfSight(Position, Target, Bomb)) continue;
+<<<<<<< Updated upstream
         if (auto* HeavyCrate = Cast<ABDCrate>(Target))
+=======
+        if (auto* OtherBomb = Cast<ABDBomb>(Target))
+        {
+            if (OtherBomb==Bomb || OtherBomb->IsHeld() || OtherBomb->IsBeingEaten() || OtherBomb->IsActorBeingDestroyed()) continue;
+            if (OtherBomb->IsBanana())
+            {
+                // Jungle fruit is a physical prop, independent of explosive chain/cannon settings.
+                // Use the same mass-sensitive impulse, falloff and occlusion as other loose props.
+                if (Body->IsSimulatingPhysics())
+                {
+                    Body->WakeAllRigidBodies();
+                    Body->AddImpulse((Body->GetComponentLocation()-Position).GetSafeNormal()*Strength);
+                }
+                continue;
+            }
+            if (PhysicsSettings.bChainDetonation) OtherBomb->QueueChainExplosion();
+            if (PhysicsSettings.bBombBlastTransfer)
+            {
+                const float Falloff=BlastFalloff(FVector::Dist(Position,OtherBomb->GetActorLocation()),Radius);
+                FVector Direction=(OtherBomb->GetActorLocation()-Position).GetSafeNormal();
+                if (Direction.IsNearlyZero()) Direction=FVector::UpVector;
+                // A small upward component clears the floor for the cannon shot.
+                Direction.Z=FMath::Max(Direction.Z,.22f);
+                OtherBomb->ApplyExternalBlast(Direction.GetSafeNormal()*Profile.PlayerBlastSpeed*100.f*Falloff
+                    *FMath::Clamp(PhysicsSettings.BombBlastTransferMultiplier,0.f,3.f));
+            }
+        }
+        else if (auto* HeavyCrate = Cast<ABDCrate>(Target))
+>>>>>>> Stashed changes
         {
             HeavyCrate->ApplyBlast(Position, Strength);
             OnCrateBlasted(HeavyCrate);
